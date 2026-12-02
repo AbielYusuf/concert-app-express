@@ -1,0 +1,13 @@
+import { Router } from 'express';
+import { authenticate } from '../middleware/auth.js';
+import type { AuthService } from '../services/auth.service.js';
+import { createAuthController } from '../controllers/auth.controller.js';
+
+export function createAuthRouter(service: AuthService): Router {
+  const router = Router();
+  const controller = createAuthController(service);
+  router.post('/register', controller.register);
+  router.post('/login', controller.login);
+  router.get('/me', authenticate(service.tokenService), controller.me);
+  return router;
+}
