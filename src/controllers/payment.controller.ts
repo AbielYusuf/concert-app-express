@@ -50,6 +50,17 @@ export function paymentControllers(service: PaymentService) {
     sendSuccess(res, 'payment retrieved', customerPayment(payment));
   };
 
+  const qr: RequestHandler = async (req: AuthenticatedRequest, res: Response) => {
+    const auth = authenticated(req);
+    const orderId = id(String(req.params.id));
+    if (orderId === null) throw new AppError('invalid order id', 400);
+    const png = await service.qrPng(auth.userId, orderId);
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.status(200).end(png);
+  };
+
   const adminList: RequestHandler = async (req, res) => {
     const { page, perPage } = parsePagination(req.query);
     const status = parsePaymentStatus(req.query.status);
@@ -79,5 +90,5 @@ export function paymentControllers(service: PaymentService) {
     sendSuccess(res, input.action === 'approve' ? 'payment approved' : 'payment rejected', adminPayment(payment));
   };
 
-  return { methods, initiate, proof, detail, adminList, adminDetail, adminProof, verify };
+  return { methods, initiate, proof, detail, qr, adminList, adminDetail, adminProof, verify };
 }

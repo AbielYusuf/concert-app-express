@@ -16,7 +16,7 @@ import { MysqlDashboardRepository } from './repositories/dashboard.repository.js
 import { MysqlPaymentRepository } from './repositories/payment.repository.js';
 import { LocalPaymentStorage } from './services/payment.storage.js';
 import { PaymentService } from './services/payment.service.js';
-import { UnconfiguredQRISProvider } from './services/providers/unconfigured-qris.js';
+import { StaticQRISProvider } from './services/providers/static-qris.js';
 import { MysqlTicketRepository } from './repositories/ticket.repository.js';
 import { TicketService } from './services/ticket.service.js';
 
@@ -63,7 +63,7 @@ async function startServer(): Promise<void> {
   }
   const paymentService = new PaymentService(
     paymentRepository,
-    new UnconfiguredQRISProvider(),
+    new StaticQRISProvider(parseDurationMs(env.orderPendingTtl)),
     paymentStorage,
     { bankName: env.bankName, accountHolder: env.bankAccountHolder, accountNumber: env.bankAccountNumber },
   );

@@ -34,6 +34,7 @@ export function createPaymentRouter(service: PaymentService, auth: AuthService, 
   router.get('/payments/methods', customer, controllers.methods);
   router.post('/orders/:id/payment', customer, controllers.initiate);
   router.post('/orders/:id/payment/proof', customer, validProofOrderId, authorizeProofUpload, paymentProofUpload(maxUpload), controllers.proof);
+  router.get('/orders/:id/payment/qr', customer, controllers.qr);
   router.get('/orders/:id/payment', customer, controllers.detail);
   router.get('/admin/payments', admin, controllers.adminList);
   router.get('/admin/payments/:id/proof', admin, controllers.adminProof);

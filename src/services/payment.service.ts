@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import { AppError } from '../utils/app-error.js';
 import { logger } from '../utils/logger.js';
 import type { PaymentStorage, ProofUpload } from './payment.storage.js';
@@ -70,6 +71,14 @@ export class PaymentService {
     const payment = await this.repository.getPaymentByOrderId(order.id);
     if (payment === null) throw new AppError('payment not found', 404);
     return payment;
+  }
+
+  async qrPng(userId: bigint, orderId: bigint): Promise<Buffer> {
+    const payment = await this.detail(userId, orderId);
+    if (payment.method !== 'qris' || !payment.providerQrData) {
+      throw new AppError('qris qr code is not available for this payment', 404);
+    }
+    return QRCode.toBuffer(payment.providerQrData, { type: 'png', width: 256, margin: 2 });
   }
 
   async assertProofOrderOwnership(userId: bigint, orderId: bigint): Promise<void> {
