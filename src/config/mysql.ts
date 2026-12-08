@@ -14,6 +14,7 @@ export function createMysqlPool(databaseUrl: string): Pool {
     waitForConnections: true,
     connectionLimit: 10,
     decimalNumbers: false,
+    allowPublicKeyRetrieval: true,
   });
 }
 
