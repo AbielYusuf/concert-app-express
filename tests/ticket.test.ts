@@ -131,7 +131,7 @@ describe('ticket issuance', () => {
     const tx = {
       query: async () => [[{ id: 10n, quantity: 1 }, { id: 11n, quantity: 3 }]],
       execute: async (_sql: string, params: unknown[]) => {
-        created.push({ orderItemId: String(params[0]), seq: Number(params[1]), code: String(params[2]), status: String(params[3]) });
+        created.push({ orderItemId: String(params[0]), seq: Number(params[1]), code: String(params[2]), status: String(params[4]) });
         return [{ affectedRows: 1 }];
       },
     };

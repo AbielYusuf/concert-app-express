@@ -1,5 +1,5 @@
 import { isDuplicateEntryError, withTransaction, type MysqlClient, type MysqlExecutor, type ResultSetHeader, type RowDataPacket } from '../config/mysql.js';
-import type { Artist, ArtistRepository, Category, CategoryAvailability, CategoryRepository, EventRecord, EventRepository, EventStatus, EventSummary, SalesStatus } from '../types/master.types.js';
+import type { Artist, ArtistRepository, Category, CategoryAvailability, CategoryOccupiedSeats, CategoryRepository, EventRecord, EventRepository, EventStatus, EventSummary, SalesStatus } from '../types/master.types.js';
 
 interface ArtistRow extends RowDataPacket {
   id: number | bigint;
@@ -472,5 +472,43 @@ export class MysqlCategoryRepository implements CategoryRepository {
       const quota = Number(item.quota);
       return { categoryId: BigInt(item.id), name: item.name, quota, sold, reserved, available: quota - sold - reserved };
     });
+  }
+
+  async occupiedSeats(eventId: bigint, now: Date): Promise<CategoryOccupiedSeats[] | 'event_missing'> {
+    const [exists] = await this.db.query<Array<RowDataPacket & { n: number | bigint }>>(
+      'SELECT COUNT(*) AS n FROM events WHERE id = ?',
+      [eventId.toString()],
+    );
+    if (Number(exists[0]?.n ?? 0) === 0) return 'event_missing';
+    const [categories] = await this.db.query<Array<RowDataPacket & { id: number | bigint }>>(
+      'SELECT id FROM ticket_categories WHERE event_id = ? ORDER BY id ASC',
+      [eventId.toString()],
+    );
+    if (categories.length === 0) return [];
+    const ids = categories.map((item) => String(item.id));
+    const placeholders = ids.map(() => '?').join(', ');
+    const [rows] = await this.db.query<Array<RowDataPacket & { ticket_category_id: number | bigint; seat_labels: string | null }>>(
+      `SELECT oi.ticket_category_id, oi.seat_labels
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       WHERE oi.ticket_category_id IN (${placeholders})
+         AND oi.seat_labels IS NOT NULL
+         AND (o.status = 'paid' OR (o.status = 'pending' AND o.expires_at > ?))`,
+      [...ids, now],
+    );
+    const byCat = new Map<string, Set<string>>();
+    for (const row of rows) {
+      if (!row.seat_labels) continue;
+      const key = String(row.ticket_category_id);
+      const set = byCat.get(key) ?? new Set<string>();
+      for (const seat of row.seat_labels.split(',').map((s) => s.trim()).filter(Boolean)) {
+        set.add(seat);
+      }
+      byCat.set(key, set);
+    }
+    return categories.map((item) => ({
+      categoryId: BigInt(item.id),
+      occupiedSeats: [...(byCat.get(String(item.id)) ?? [])].sort(),
+    }));
   }
 }

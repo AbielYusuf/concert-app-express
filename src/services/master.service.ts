@@ -196,4 +196,11 @@ export class MasterService {
     if (result === 'event_missing') throw new AppError('event not found', 404);
     return result;
   }
+
+  async occupiedSeats(eventId: bigint) {
+    if (this.categories.occupiedSeats === undefined) return [];
+    const result = await this.categories.occupiedSeats(eventId, this.now());
+    if (result === 'event_missing') throw new AppError('event not found', 404);
+    return result;
+  }
 }

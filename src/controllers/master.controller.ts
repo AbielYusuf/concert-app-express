@@ -2,7 +2,7 @@ import type { RequestHandler } from 'express';
 import { parsePagination } from '../utils/pagination.js';
 import { sendSuccess } from '../utils/api-response.js';
 import { AppError } from '../utils/app-error.js';
-import { id, pubArtist, pubAvailability, pubCategory, pubEvent, pubEventList, type SalesStatus } from '../types/master.types.js';
+import { id, pubArtist, pubAvailability, pubCategory, pubEvent, pubEventList, pubOccupiedSeats, type SalesStatus } from '../types/master.types.js';
 import type { MasterService } from '../services/master.service.js';
 
 function body(req: { body?: unknown }, message: string): Record<string, unknown> {
@@ -136,6 +136,11 @@ export function masterControllers(service: MasterService) {
     sendSuccess(res, 'availability retrieved', result.map(pubAvailability));
   };
 
+  const occupiedSeats: RequestHandler = async (req, res) => {
+    const result = await service.occupiedSeats(pathId(req.params.id, 'invalid event id'));
+    sendSuccess(res, 'occupied seats retrieved', result.map(pubOccupiedSeats));
+  };
+
   const catCreate: RequestHandler = async (req, res) => {
     const eventId = pathId(req.params.id, 'invalid event id');
     const input = body(req, 'invalid ticket category data');
@@ -155,7 +160,7 @@ export function masterControllers(service: MasterService) {
     sendSuccess(res, 'ticket category deleted', undefined);
   };
 
-  return { artistList, artistDetail, artistCreate, artistUpdate, artistDelete, eventList, eventDetail, eventCreate, eventUpdate, eventDelete, sales, artists, cats, availability, catCreate, catUpdate, catDelete };
+  return { artistList, artistDetail, artistCreate, artistUpdate, artistDelete, eventList, eventDetail, eventCreate, eventUpdate, eventDelete, sales, artists, cats, availability, occupiedSeats, catCreate, catUpdate, catDelete };
 }
 
 type EventStatusInput = 'draft' | 'published' | 'cancelled' | 'completed' | '';

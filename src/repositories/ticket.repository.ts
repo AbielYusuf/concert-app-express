@@ -5,6 +5,7 @@ import type { Ticket, TicketIssuer, TicketPage, TicketRepository, TicketStatus }
 interface TicketRow extends RowDataPacket {
   id: number | bigint;
   code: string;
+  seat_label: string | null;
   status: TicketStatus;
   created_at: Date;
   category_name: string;
@@ -19,6 +20,7 @@ function mapTicket(row: TicketRow): Ticket {
   return {
     id: BigInt(row.id),
     code: row.code,
+    ...(row.seat_label === null ? {} : { seatLabel: row.seat_label }),
     status: row.status,
     createdAt: row.created_at,
     categoryName: row.category_name,
@@ -33,7 +35,7 @@ function mapTicket(row: TicketRow): Ticket {
 }
 
 const ticketSelect = `
-  SELECT t.id, t.code, t.status, t.created_at,
+  SELECT t.id, t.code, t.seat_label, t.status, t.created_at,
          tc.name AS category_name,
          o.order_code AS order_code,
          e.id AS event_id, e.title AS event_title, e.event_date AS event_date, e.location AS event_location
@@ -52,19 +54,23 @@ export class MysqlTicketRepository implements TicketRepository, TicketIssuer {
 
   async issueWithinTransaction(orderId: bigint, transaction: unknown): Promise<void> {
     const tx = transaction as PoolConnection;
-    const [items] = await tx.query<Array<RowDataPacket & { id: number | bigint; quantity: number }>>(
-      'SELECT id, quantity FROM order_items WHERE order_id = ? ORDER BY id ASC',
+    const [items] = await tx.query<Array<RowDataPacket & { id: number | bigint; quantity: number; seat_labels?: string | null }>>(
+      'SELECT id, quantity, seat_labels FROM order_items WHERE order_id = ? ORDER BY id ASC',
       [orderId.toString()],
     );
     const now = new Date();
     for (const item of items) {
+      const seatList = item.seat_labels
+        ? item.seat_labels.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
       for (let seq = 1; seq <= item.quantity; seq += 1) {
+        const seatLabel = seatList[seq - 1] ?? null;
         for (let attempt = 0; attempt < 5; attempt += 1) {
           const seed = createTicketSeed({ id: BigInt(item.id), quantity: item.quantity }, seq, now, this.codeGenerator);
           try {
             await tx.execute(
-              'INSERT INTO tickets (order_item_id, seq, code, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-              [seed.orderItemId.toString(), seed.seq, seed.code, seed.status, seed.createdAt, seed.updatedAt],
+              'INSERT INTO tickets (order_item_id, seq, code, seat_label, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+              [seed.orderItemId.toString(), seed.seq, seed.code, seatLabel, seed.status, seed.createdAt, seed.updatedAt],
             );
             break;
           } catch (error) {

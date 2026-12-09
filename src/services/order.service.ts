@@ -28,12 +28,39 @@ export class OrderService {
       const quantity = raw.quantity as number;
       if (categoryId <= 0 || quantity <= 0 || seen.has(String(categoryId))) throw new AppError('invalid order items', 400);
       seen.add(String(categoryId));
-      items.push({ categoryId: BigInt(categoryId), quantity, unitPrice: '', subtotal: '' });
+
+      let seatLabels: string[] | undefined;
+      if (raw.seat_labels !== undefined) {
+        if (!Array.isArray(raw.seat_labels) || raw.seat_labels.length !== quantity) {
+          throw new AppError('invalid seat selection', 400);
+        }
+        const normalized: string[] = [];
+        const seatSet = new Set<string>();
+        for (const s of raw.seat_labels) {
+          if (typeof s !== 'string') throw new AppError('invalid seat selection', 400);
+          const clean = s.trim().toUpperCase();
+          if (!/^[A-Z]\d{1,2}$/.test(clean) || seatSet.has(clean)) {
+            throw new AppError('invalid seat selection', 400);
+          }
+          seatSet.add(clean);
+          normalized.push(clean);
+        }
+        seatLabels = normalized;
+      }
+
+      items.push({
+        categoryId: BigInt(categoryId),
+        quantity,
+        unitPrice: '',
+        subtotal: '',
+        ...(seatLabels === undefined ? {} : { seatLabels }),
+      });
     }
     const result = await this.repo.create(userId, BigInt(body.event_id as number), items, this.ttlMs);
     if (result === 'invalid_event') throw new AppError('event is not available for ordering', 400);
     if (result === 'invalid_category') throw new AppError('ticket category does not belong to event', 400);
     if (result === 'insufficient_quota') throw new AppError('insufficient ticket quota', 409);
+    if (result === 'seat_unavailable') throw new AppError('selected seat is no longer available', 409);
     return result;
   }
 

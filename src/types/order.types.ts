@@ -1,11 +1,11 @@
 export type OrderStatus = 'pending' | 'paid' | 'cancelled' | 'expired';
-export type OrderItem = { id: bigint; ticketCategoryId: bigint; quantity: number; unitPrice: string; subtotal: string; categoryName?: string; eventId?: bigint; eventTitle?: string };
+export type OrderItem = { id: bigint; ticketCategoryId: bigint; quantity: number; unitPrice: string; subtotal: string; seatLabels?: string[]; categoryName?: string; eventId?: bigint; eventTitle?: string };
 export type OrderPayment = { method: 'bank_transfer' | 'qris'; amount: string; status: 'pending' | 'pending_verification' | 'verified' | 'rejected'; verifiedBy: bigint | null; verifiedAt: Date | null; rejectionReason: string | null };
 export type Order = { id: bigint; orderCode: string; userId: bigint; totalAmount: string; status: OrderStatus; expiresAt: Date | null; createdAt: Date; items: OrderItem[]; customer?: { id: bigint; name: string; email: string }; event?: { id: bigint; title: string }; payment?: OrderPayment };
-export type CreateItem = { categoryId: bigint; quantity: number; unitPrice: string; subtotal: string };
+export type CreateItem = { categoryId: bigint; quantity: number; unitPrice: string; subtotal: string; seatLabels?: string[] };
 
 export interface OrderRepository {
-  create(userId: bigint, eventId: bigint, items: CreateItem[], ttlMs: number): Promise<Order | 'invalid_event' | 'invalid_category' | 'insufficient_quota'>;
+  create(userId: bigint, eventId: bigint, items: CreateItem[], ttlMs: number): Promise<Order | 'invalid_event' | 'invalid_category' | 'insufficient_quota' | 'seat_unavailable'>;
   list(userId: bigint, limit: number, offset: number): Promise<{ items: Order[]; total: number }>;
   get(userId: bigint, id: bigint): Promise<Order | null>;
   adminList(status: string, eventId: bigint | null, q: string, limit: number, offset: number): Promise<{ items: Order[]; total: number }>;
@@ -31,6 +31,7 @@ export function publicOrder(order: Order) {
       quantity: item.quantity,
       unit_price: decimalString(item.unitPrice),
       subtotal: decimalString(item.subtotal),
+      ...(item.seatLabels && item.seatLabels.length > 0 ? { seat_labels: item.seatLabels } : {}),
     })),
     created_at: order.createdAt,
   };
@@ -49,6 +50,7 @@ export function adminOrder(order: Order, withPayment = false) {
       quantity: item.quantity,
       unit_price: decimalString(item.unitPrice),
       subtotal: decimalString(item.subtotal),
+      ...(item.seatLabels && item.seatLabels.length > 0 ? { seat_labels: item.seatLabels } : {}),
     })),
     total_amount: decimalString(order.totalAmount),
     status: order.status,

@@ -30,6 +30,7 @@ interface OrderItemRow extends RowDataPacket {
   quantity: number;
   unit_price: string;
   subtotal: string;
+  seat_labels: string | null;
   category_name: string | null;
   event_id: number | bigint | null;
   event_title: string | null;
@@ -40,7 +41,7 @@ async function hydrateOrders(db: MysqlExecutor, rows: OrderRow[], includePayment
   const ids = rows.map((row) => String(row.id));
   const placeholders = ids.map(() => '?').join(', ');
   const [itemRows] = await db.query<OrderItemRow[]>(
-    `SELECT oi.id, oi.order_id, oi.ticket_category_id, oi.quantity, oi.unit_price, oi.subtotal,
+    `SELECT oi.id, oi.order_id, oi.ticket_category_id, oi.quantity, oi.unit_price, oi.subtotal, oi.seat_labels,
             tc.name AS category_name, e.id AS event_id, e.title AS event_title
      FROM order_items oi
      LEFT JOIN ticket_categories tc ON tc.id = oi.ticket_category_id
@@ -68,16 +69,22 @@ async function hydrateOrders(db: MysqlExecutor, rows: OrderRow[], includePayment
       status: row.status as OrderStatus,
       expiresAt: row.expires_at,
       createdAt: row.created_at,
-      items: orderItems.map((item) => ({
-        id: BigInt(item.id),
-        ticketCategoryId: BigInt(item.ticket_category_id),
-        quantity: Number(item.quantity),
-        unitPrice: String(item.unit_price),
-        subtotal: String(item.subtotal),
-        ...(item.category_name === null ? {} : { categoryName: item.category_name }),
-        ...(item.event_id === null ? {} : { eventId: BigInt(item.event_id) }),
-        ...(item.event_title === null ? {} : { eventTitle: item.event_title }),
-      })),
+      items: orderItems.map((item) => {
+        const seatLabels = item.seat_labels
+          ? item.seat_labels.split(',').map((s) => s.trim()).filter(Boolean)
+          : undefined;
+        return {
+          id: BigInt(item.id),
+          ticketCategoryId: BigInt(item.ticket_category_id),
+          quantity: Number(item.quantity),
+          unitPrice: String(item.unit_price),
+          subtotal: String(item.subtotal),
+          ...(seatLabels && seatLabels.length > 0 ? { seatLabels } : {}),
+          ...(item.category_name === null ? {} : { categoryName: item.category_name }),
+          ...(item.event_id === null ? {} : { eventId: BigInt(item.event_id) }),
+          ...(item.event_title === null ? {} : { eventTitle: item.event_title }),
+        };
+      }),
       customer:
         row.customer_id === null || row.customer_deleted_at !== null
           ? { id: 0n, name: '', email: '' }
@@ -125,7 +132,7 @@ const adminOrderSelect = `
 export class MysqlOrderRepository implements OrderRepository {
   constructor(private readonly db: MysqlClient) {}
 
-  async create(userId: bigint, eventId: bigint, items: CreateItem[], ttlMs: number): Promise<Order | 'invalid_event' | 'invalid_category' | 'insufficient_quota'> {
+  async create(userId: bigint, eventId: bigint, items: CreateItem[], ttlMs: number): Promise<Order | 'invalid_event' | 'invalid_category' | 'insufficient_quota' | 'seat_unavailable'> {
     return withTransaction(this.db, async (tx) => {
       const [events] = await tx.query<Array<RowDataPacket & { id: number | bigint; status: string; sales_status: string }>>(
         'SELECT id, status, sales_status FROM events WHERE id = ? LIMIT 1',
@@ -145,8 +152,8 @@ export class MysqlOrderRepository implements OrderRepository {
       if (categories.length !== items.length) return 'invalid_category' as const;
 
       const now = new Date();
-      const [rows] = await tx.query<Array<RowDataPacket & { ticket_category_id: number | bigint; quantity: number; status: string; expires_at: Date | null }>>(
-        `SELECT oi.ticket_category_id, oi.quantity, o.status, o.expires_at
+      const [rows] = await tx.query<Array<RowDataPacket & { ticket_category_id: number | bigint; quantity: number; seat_labels: string | null; status: string; expires_at: Date | null }>>(
+        `SELECT oi.ticket_category_id, oi.quantity, oi.seat_labels, o.status, o.expires_at
          FROM order_items oi
          JOIN orders o ON o.id = oi.order_id
          WHERE oi.ticket_category_id IN (${placeholders})
@@ -156,11 +163,30 @@ export class MysqlOrderRepository implements OrderRepository {
 
       const byId = new Map(categories.map((category) => [String(category.id), category]));
       const usage = new Map<string, [number, number]>();
+      const occupiedSeatsByCat = new Map<string, Set<string>>();
       for (const row of rows) {
-        const current = usage.get(String(row.ticket_category_id)) ?? [0, 0];
-        if (row.status === 'paid') current[0] += Number(row.quantity);
-        if (row.status === 'pending' && row.expires_at && new Date(row.expires_at) > now) current[1] += Number(row.quantity);
-        usage.set(String(row.ticket_category_id), current);
+        const key = String(row.ticket_category_id);
+        const current = usage.get(key) ?? [0, 0];
+        const isActivePaid = row.status === 'paid';
+        const isActivePending = row.status === 'pending' && row.expires_at && new Date(row.expires_at) > now;
+        if (isActivePaid) current[0] += Number(row.quantity);
+        if (isActivePending) current[1] += Number(row.quantity);
+        usage.set(key, current);
+        if ((isActivePaid || isActivePending) && row.seat_labels) {
+          const seatSet = occupiedSeatsByCat.get(key) ?? new Set<string>();
+          for (const seat of row.seat_labels.split(',').map((s) => s.trim()).filter(Boolean)) {
+            seatSet.add(seat);
+          }
+          occupiedSeatsByCat.set(key, seatSet);
+        }
+      }
+
+      for (const item of items) {
+        if (!item.seatLabels || item.seatLabels.length === 0) continue;
+        const occupied = occupiedSeatsByCat.get(String(item.categoryId));
+        if (occupied && item.seatLabels.some((s) => occupied.has(s))) {
+          return 'seat_unavailable' as const;
+        }
       }
 
       let total = 0n;
@@ -192,9 +218,10 @@ export class MysqlOrderRepository implements OrderRepository {
       const orderId = BigInt(orderResult.insertId);
 
       for (const item of prepared as CreateItem[]) {
+        const seatCsv = item.seatLabels && item.seatLabels.length > 0 ? item.seatLabels.join(',') : null;
         await tx.execute(
-          'INSERT INTO order_items (order_id, ticket_category_id, quantity, unit_price, subtotal, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          [orderId.toString(), item.categoryId.toString(), item.quantity, item.unitPrice, item.subtotal, now, now],
+          'INSERT INTO order_items (order_id, ticket_category_id, quantity, unit_price, subtotal, seat_labels, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [orderId.toString(), item.categoryId.toString(), item.quantity, item.unitPrice, item.subtotal, seatCsv, now, now],
         );
       }
 

@@ -10,6 +10,7 @@ export interface TicketEvent {
 export interface Ticket {
   id: bigint;
   code: string;
+  seatLabel?: string;
   status: TicketStatus;
   createdAt: Date;
   categoryName?: string;
@@ -35,6 +36,7 @@ export function publicTicket(ticket: Ticket) {
   return {
     id: Number(ticket.id),
     code: ticket.code,
+    ...(ticket.seatLabel === undefined ? {} : { seat_label: ticket.seatLabel }),
     status: ticket.status,
     created_at: ticket.createdAt,
     ...(ticket.categoryName === undefined ? {} : { category_name: ticket.categoryName }),
