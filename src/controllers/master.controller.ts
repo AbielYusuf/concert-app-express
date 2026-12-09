@@ -75,6 +75,12 @@ export function masterControllers(service: MasterService) {
     sendSuccess(res, 'events retrieved', result.items.map(pubEventList), 200, { page: result.page, per_page: result.per, total: result.total });
   };
 
+  const adminEventList: RequestHandler = async (req, res) => {
+    const { page, perPage } = parsePagination(req.query);
+    const result = await service.adminEventList(String(req.query.q ?? ''), String(req.query.status ?? ''), page, perPage);
+    sendSuccess(res, 'events retrieved', result.items.map(pubEventList), 200, { page: result.page, per_page: result.per, total: result.total });
+  };
+
   const eventDetail: RequestHandler = async (req, res) => {
     sendSuccess(res, 'event retrieved', pubEvent(await service.eventGet(pathId(req.params.id, 'invalid event id'))));
   };
@@ -160,7 +166,7 @@ export function masterControllers(service: MasterService) {
     sendSuccess(res, 'ticket category deleted', undefined);
   };
 
-  return { artistList, artistDetail, artistCreate, artistUpdate, artistDelete, eventList, eventDetail, eventCreate, eventUpdate, eventDelete, sales, artists, cats, availability, occupiedSeats, catCreate, catUpdate, catDelete };
+  return { artistList, artistDetail, artistCreate, artistUpdate, artistDelete, eventList, adminEventList, eventDetail, eventCreate, eventUpdate, eventDelete, sales, artists, cats, availability, occupiedSeats, catCreate, catUpdate, catDelete };
 }
 
 type EventStatusInput = 'draft' | 'published' | 'cancelled' | 'completed' | '';

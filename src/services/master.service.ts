@@ -113,6 +113,16 @@ export class MasterService {
     return { ...result, page, per };
   }
 
+  async adminEventList(q: string, status: string, page: number, per: number) {
+    if (page < 1 || per < 1) throw new AppError('invalid pagination', 400);
+    if (status && !statuses.has(status)) throw new AppError('invalid status filter', 400);
+    const actualPer = Math.min(per, 100);
+    const result = this.events.adminList
+      ? await this.events.adminList(q.trim(), status, page, actualPer)
+      : await this.events.list(q.trim(), status, page, actualPer);
+    return { ...result, page, per: actualPer };
+  }
+
   async eventGet(id: bigint) {
     const item = await this.events.get(id);
     if (item === null || !['published', 'completed'].includes(item.status)) throw new AppError('event not found', 404);

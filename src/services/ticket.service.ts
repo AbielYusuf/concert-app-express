@@ -29,4 +29,19 @@ export class TicketService {
       throw new AppError('could not generate ticket qr', 500);
     }
   }
+
+  async adminValidate(rawCode: string) {
+    const code = rawCode.trim();
+    if (!code || code.length > 64) {
+      throw new AppError('invalid ticket code', 400);
+    }
+    if (!this.repository.validateAndCheckIn) {
+      throw new AppError('ticket check-in is not supported', 501);
+    }
+    const result = await this.repository.validateAndCheckIn(code);
+    if (result.outcome === 'not_found') {
+      throw new AppError('ticket not found', 404);
+    }
+    return result;
+  }
 }

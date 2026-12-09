@@ -265,6 +265,37 @@ export class MysqlEventRepository implements EventRepository {
     return { items: await hydrateEvents(this.db, rows), total: Number(totals[0]?.total ?? 0) };
   }
 
+  async adminList(q: string, status: string, page: number, per: number) {
+    const offset = (page - 1) * per;
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+
+    if (status !== '') {
+      conditions.push('status = ?');
+      params.push(status);
+    }
+    if (q !== '') {
+      conditions.push('title LIKE ?');
+      params.push(`%${q}%`);
+    }
+
+    const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const [[rows], [totals]] = await Promise.all([
+      this.db.query<EventRow[]>(
+        `SELECT id, title, description, location, event_date, start_time, image, status, sales_status, created_at, updated_at
+         FROM events ${whereSql}
+         ORDER BY created_at DESC, id DESC
+         LIMIT ? OFFSET ?`,
+        [...params, per, offset],
+      ),
+      this.db.query<Array<RowDataPacket & { total: number | bigint }>>(
+        `SELECT COUNT(*) AS total FROM events ${whereSql}`,
+        params,
+      ),
+    ]);
+    return { items: await hydrateEvents(this.db, rows), total: Number(totals[0]?.total ?? 0) };
+  }
+
   async get(id: bigint) {
     const [rows] = await this.db.query<EventRow[]>(
       'SELECT id, title, description, location, event_date, start_time, image, status, sales_status, created_at, updated_at FROM events WHERE id = ? LIMIT 1',

@@ -38,5 +38,25 @@ export function ticketControllers(service: TicketService) {
     res.status(200).end(image);
   };
 
-  return { list, detail, qr };
+  const adminValidate: RequestHandler = async (req: AuthenticatedRequest, res: Response) => {
+    const body = req.body as { code?: unknown } | undefined;
+    if (typeof body?.code !== 'string') {
+      throw new AppError('ticket code is required', 400);
+    }
+    const result = await service.adminValidate(body.code);
+    sendSuccess(
+      res,
+      result.outcome === 'checked_in'
+        ? 'ticket checked in'
+        : result.outcome === 'already_used'
+          ? 'ticket already used'
+          : 'ticket is cancelled',
+      {
+        outcome: result.outcome,
+        ticket: publicTicket(result.ticket),
+      },
+    );
+  };
+
+  return { list, detail, qr, adminValidate };
 }

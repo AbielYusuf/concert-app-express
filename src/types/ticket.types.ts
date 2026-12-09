@@ -16,7 +16,13 @@ export interface Ticket {
   categoryName?: string;
   event?: TicketEvent;
   orderCode?: string;
+  customerName?: string;
+  customerEmail?: string;
 }
+
+export type TicketCheckInResult =
+  | { outcome: 'not_found' }
+  | { outcome: 'checked_in' | 'already_used' | 'cancelled'; ticket: Ticket };
 
 export interface TicketPage {
   items: Ticket[];
@@ -26,6 +32,7 @@ export interface TicketPage {
 export interface TicketRepository {
   list(userId: bigint, limit: number, offset: number): Promise<TicketPage>;
   get(userId: bigint, ticketId: bigint): Promise<Ticket | null>;
+  validateAndCheckIn?(code: string): Promise<TicketCheckInResult>;
 }
 
 export interface TicketIssuer {
@@ -51,5 +58,8 @@ export function publicTicket(ticket: Ticket) {
           },
         }),
     ...(ticket.orderCode === undefined ? {} : { order_code: ticket.orderCode }),
+    ...(ticket.customerName === undefined
+      ? {}
+      : { customer: { name: ticket.customerName, email: ticket.customerEmail ?? '' } }),
   };
 }

@@ -18,6 +18,7 @@ export function createMasterRouter(service: MasterService, auth: AuthService): R
   router.post('/admin/artists', admin, controllers.artistCreate);
   router.put('/admin/artists/:id', admin, controllers.artistUpdate);
   router.delete('/admin/artists/:id', admin, controllers.artistDelete);
+  router.get('/admin/events', admin, controllers.adminEventList);
   router.post('/admin/events', admin, controllers.eventCreate);
   router.put('/admin/events/:id', admin, controllers.eventUpdate);
   router.delete('/admin/events/:id', admin, controllers.eventDelete);

@@ -1,6 +1,6 @@
-import type { MysqlClient, PoolConnection, RowDataPacket } from '../config/mysql.js';
+import { withTransaction, type MysqlClient, type PoolConnection, type RowDataPacket } from '../config/mysql.js';
 import { createTicketSeed, generateTicketCode, isTicketCodeCollision } from '../services/ticket.issuance.js';
-import type { Ticket, TicketIssuer, TicketPage, TicketRepository, TicketStatus } from '../types/ticket.types.js';
+import type { Ticket, TicketCheckInResult, TicketIssuer, TicketPage, TicketRepository, TicketStatus } from '../types/ticket.types.js';
 
 interface TicketRow extends RowDataPacket {
   id: number | bigint;
@@ -14,6 +14,8 @@ interface TicketRow extends RowDataPacket {
   event_title: string;
   event_date: Date;
   event_location: string;
+  customer_name?: string | null;
+  customer_email?: string | null;
 }
 
 function mapTicket(row: TicketRow): Ticket {
@@ -25,6 +27,7 @@ function mapTicket(row: TicketRow): Ticket {
     createdAt: row.created_at,
     categoryName: row.category_name,
     orderCode: row.order_code,
+    ...(row.customer_name ? { customerName: row.customer_name, customerEmail: row.customer_email ?? '' } : {}),
     event: {
       id: BigInt(row.event_id),
       title: row.event_title,
@@ -99,5 +102,43 @@ export class MysqlTicketRepository implements TicketRepository, TicketIssuer {
       [ticketId.toString(), userId.toString()],
     );
     return rows[0] === undefined ? null : mapTicket(rows[0]);
+  }
+
+  async validateAndCheckIn(code: string): Promise<TicketCheckInResult> {
+    return withTransaction(this.db, async (tx): Promise<TicketCheckInResult> => {
+      const [rows] = await tx.query<TicketRow[]>(
+        `SELECT t.id, t.code, t.seat_label, t.status, t.created_at,
+                tc.name AS category_name,
+                o.order_code AS order_code,
+                e.id AS event_id, e.title AS event_title, e.event_date AS event_date, e.location AS event_location,
+                u.name AS customer_name, u.email AS customer_email
+         FROM tickets t
+         JOIN order_items oi ON oi.id = t.order_item_id
+         JOIN orders o ON o.id = oi.order_id
+         LEFT JOIN users u ON u.id = o.user_id
+         JOIN ticket_categories tc ON tc.id = oi.ticket_category_id
+         JOIN events e ON e.id = tc.event_id
+         WHERE t.code = ?
+         LIMIT 1
+         FOR UPDATE`,
+        [code],
+      );
+      const row = rows[0];
+      if (row === undefined) {
+        return { outcome: 'not_found' };
+      }
+      const ticket = mapTicket(row);
+      if (ticket.status === 'used') {
+        return { outcome: 'already_used', ticket };
+      }
+      if (ticket.status === 'cancelled') {
+        return { outcome: 'cancelled', ticket };
+      }
+      await tx.execute(
+        "UPDATE tickets SET status = 'used', updated_at = ? WHERE id = ? AND status = 'valid'",
+        [new Date(), ticket.id.toString()],
+      );
+      return { outcome: 'checked_in', ticket: { ...ticket, status: 'used' } };
+    }, 'REPEATABLE READ');
   }
 }
