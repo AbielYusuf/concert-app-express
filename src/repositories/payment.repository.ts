@@ -101,8 +101,25 @@ export class MysqlPaymentRepository implements PaymentRepository {
   ) {}
 
   async getOrderForCustomer(userId: bigint, orderId: bigint): Promise<PaymentOrder | null> {
-    const [rows] = await this.db.query<Array<RowDataPacket & { id: number | bigint; user_id: number | bigint; total_amount: string; status: string; expires_at: Date | null }>>(
-      'SELECT id, user_id, total_amount, status, expires_at FROM orders WHERE id = ? AND user_id = ? LIMIT 1',
+    const [rows] = await this.db.query<
+      Array<
+        RowDataPacket & {
+          id: number | bigint;
+          user_id: number | bigint;
+          order_code: string;
+          total_amount: string;
+          status: string;
+          expires_at: Date | null;
+          customer_name: string | null;
+          customer_email: string | null;
+        }
+      >
+    >(
+      `SELECT o.id, o.user_id, o.order_code, o.total_amount, o.status, o.expires_at,
+              u.name AS customer_name, u.email AS customer_email
+       FROM orders o
+       LEFT JOIN users u ON u.id = o.user_id
+       WHERE o.id = ? AND o.user_id = ? LIMIT 1`,
       [orderId.toString(), userId.toString()],
     );
     const order = rows[0];
@@ -111,6 +128,9 @@ export class MysqlPaymentRepository implements PaymentRepository {
       : {
           id: BigInt(order.id),
           userId: BigInt(order.user_id),
+          orderCode: order.order_code,
+          ...(order.customer_name ? { customerName: order.customer_name } : {}),
+          ...(order.customer_email ? { customerEmail: order.customer_email } : {}),
           totalAmount: String(order.total_amount),
           status: order.status as OrderStatus,
           expiresAt: order.expires_at,
@@ -121,6 +141,14 @@ export class MysqlPaymentRepository implements PaymentRepository {
     const [rows] = await this.db.query<PaymentRow[]>(
       `${basePaymentSelect} WHERE order_id = ? LIMIT 1`,
       [orderId.toString()],
+    );
+    return rows[0] === undefined ? null : mapPayment(rows[0]);
+  }
+
+  async getPaymentByProviderReference(providerReference: string): Promise<Payment | null> {
+    const [rows] = await this.db.query<PaymentRow[]>(
+      `${basePaymentSelect} WHERE provider_reference = ? LIMIT 1`,
+      [providerReference],
     );
     return rows[0] === undefined ? null : mapPayment(rows[0]);
   }
@@ -271,6 +299,69 @@ export class MysqlPaymentRepository implements PaymentRepository {
         const payment = await getAdminPaymentRow(tx, input.paymentId);
         if (payment === null) throw new VerificationConflictError();
         return payment;
+      }, 'REPEATABLE READ');
+    } catch (error) {
+      if (error instanceof VerificationConflictError) return 'conflict';
+      throw error;
+    }
+  }
+
+  async settleProviderPayment(paymentId: bigint, action: 'approve' | 'reject', rejectionReason: string | null): Promise<Payment | VerifyFailure> {
+    try {
+      return await withTransaction(this.db, async (tx): Promise<Payment | VerifyFailure> => {
+        const [payments] = await tx.query<Array<RowDataPacket & { id: number | bigint; order_id: number | bigint; amount: string; status: string }>>(
+          'SELECT id, order_id, amount, status FROM payments WHERE id = ? LIMIT 1 FOR UPDATE',
+          [paymentId.toString()],
+        );
+        const lockedPayment = payments[0];
+        if (lockedPayment === undefined) return 'not_found';
+
+        // Idempotent: already verified
+        if (lockedPayment.status === 'verified') {
+          const [existing] = await tx.query<PaymentRow[]>(`${basePaymentSelect} WHERE id = ? LIMIT 1`, [paymentId.toString()]);
+          return existing[0] === undefined ? 'not_found' : mapPayment(existing[0]);
+        }
+
+        const [orders] = await tx.query<Array<RowDataPacket & { id: number | bigint; status: string; total_amount: string }>>(
+          'SELECT id, status, total_amount FROM orders WHERE id = ? LIMIT 1 FOR UPDATE',
+          [String(lockedPayment.order_id)],
+        );
+        const lockedOrder = orders[0];
+        if (lockedOrder === undefined) return 'order_not_found';
+
+        const now = new Date();
+        if (action === 'approve') {
+          if (lockedOrder.status !== 'pending' && lockedOrder.status !== 'paid') return 'order_not_pending';
+          const paymentCents = decimalCents(String(lockedPayment.amount));
+          const orderCents = decimalCents(String(lockedOrder.total_amount));
+          if (paymentCents === null || orderCents === null || paymentCents !== orderCents) return 'amount_mismatch';
+
+          await tx.execute<ResultSetHeader>(
+            `UPDATE payments
+             SET status = 'verified', verified_by = NULL, verified_at = ?, rejection_reason = NULL, updated_at = ?
+             WHERE id = ?`,
+            [now, now, paymentId.toString()],
+          );
+
+          if (lockedOrder.status === 'pending') {
+            await tx.execute<ResultSetHeader>(
+              "UPDATE orders SET status = 'paid', updated_at = ? WHERE id = ? AND status = 'pending'",
+              [now, String(lockedPayment.order_id)],
+            );
+            await this.ticketIssuer.issueWithinTransaction(BigInt(lockedPayment.order_id), tx);
+          }
+        } else {
+          await tx.execute<ResultSetHeader>(
+            `UPDATE payments
+             SET status = 'rejected', rejection_reason = ?, updated_at = ?
+             WHERE id = ? AND status <> 'verified'`,
+            [rejectionReason, now, paymentId.toString()],
+          );
+        }
+
+        const [updated] = await tx.query<PaymentRow[]>(`${basePaymentSelect} WHERE id = ? LIMIT 1`, [paymentId.toString()]);
+        if (updated[0] === undefined) throw new VerificationConflictError();
+        return mapPayment(updated[0]);
       }, 'REPEATABLE READ');
     } catch (error) {
       if (error instanceof VerificationConflictError) return 'conflict';

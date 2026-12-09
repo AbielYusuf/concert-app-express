@@ -117,7 +117,7 @@ CREATE TABLE IF NOT EXISTS `order_items` (
 CREATE TABLE IF NOT EXISTS `payments` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `order_id` BIGINT UNSIGNED NOT NULL,
-  `method` ENUM('bank_transfer', 'qris') NOT NULL DEFAULT 'bank_transfer',
+  `method` ENUM('bank_transfer', 'qris', 'midtrans') NOT NULL DEFAULT 'bank_transfer',
   `amount` DECIMAL(12, 2) NOT NULL,
   `status` ENUM('pending', 'pending_verification', 'verified', 'rejected') NOT NULL DEFAULT 'pending',
   `verified_by` BIGINT UNSIGNED NULL DEFAULT NULL,

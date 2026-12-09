@@ -1,13 +1,16 @@
 import type { OrderStatus } from './order.types.js';
 import type { QRISPaymentData } from '../services/providers/qris-provider.js';
 
-export type PaymentMethod = 'bank_transfer' | 'qris';
+export type PaymentMethod = 'bank_transfer' | 'qris' | 'midtrans';
 export type PaymentStatus = 'pending' | 'pending_verification' | 'verified' | 'rejected';
 export type VerifyAction = 'approve' | 'reject';
 
 export interface PaymentOrder {
   id: bigint;
   userId: bigint;
+  orderCode?: string;
+  customerName?: string;
+  customerEmail?: string;
   totalAmount: string;
   status: OrderStatus;
   expiresAt: Date | null;
@@ -74,12 +77,14 @@ export interface PaymentPage {
 export interface PaymentRepository {
   getOrderForCustomer(userId: bigint, orderId: bigint): Promise<PaymentOrder | null>;
   getPaymentByOrderId(orderId: bigint): Promise<Payment | null>;
+  getPaymentByProviderReference?(providerReference: string): Promise<Payment | null>;
   createPayment(orderId: bigint, method: PaymentMethod, amount: string, provider: QRISPaymentData): Promise<Payment | 'duplicate'>;
   reinitiatePayment(paymentId: bigint, method: PaymentMethod, amount: string, provider: QRISPaymentData): Promise<Payment | 'conflict'>;
   updateProof(paymentId: bigint, proofPath: string): Promise<ProofUpdateResult>;
   adminList(status: PaymentStatus, limit: number, offset: number): Promise<PaymentPage>;
   getAdmin(paymentId: bigint): Promise<Payment | null>;
   verify(input: VerifyPaymentInput): Promise<Payment | VerifyFailure>;
+  settleProviderPayment?(paymentId: bigint, action: VerifyAction, rejectionReason: string | null): Promise<Payment | VerifyFailure>;
 }
 
 export function decimalString(value: string): string {
@@ -101,6 +106,7 @@ export function customerPayment(payment: Payment) {
     status: payment.status,
     rejection_reason: payment.rejectionReason,
     provider_reference: payment.providerReference,
+    snap_redirect_url: payment.method === 'midtrans' ? payment.providerQrData : null,
     provider_expires_at: payment.providerExpiresAt,
     created_at: payment.createdAt,
   };

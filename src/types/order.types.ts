@@ -1,6 +1,6 @@
 export type OrderStatus = 'pending' | 'paid' | 'cancelled' | 'expired';
 export type OrderItem = { id: bigint; ticketCategoryId: bigint; quantity: number; unitPrice: string; subtotal: string; seatLabels?: string[]; categoryName?: string; eventId?: bigint; eventTitle?: string };
-export type OrderPayment = { method: 'bank_transfer' | 'qris'; amount: string; status: 'pending' | 'pending_verification' | 'verified' | 'rejected'; verifiedBy: bigint | null; verifiedAt: Date | null; rejectionReason: string | null };
+export type OrderPayment = { method: 'bank_transfer' | 'qris' | 'midtrans'; amount: string; status: 'pending' | 'pending_verification' | 'verified' | 'rejected'; verifiedBy: bigint | null; verifiedAt: Date | null; rejectionReason: string | null };
 export type Order = { id: bigint; orderCode: string; userId: bigint; totalAmount: string; status: OrderStatus; expiresAt: Date | null; createdAt: Date; items: OrderItem[]; customer?: { id: bigint; name: string; email: string }; event?: { id: bigint; title: string }; payment?: OrderPayment };
 export type CreateItem = { categoryId: bigint; quantity: number; unitPrice: string; subtotal: string; seatLabels?: string[] };
 

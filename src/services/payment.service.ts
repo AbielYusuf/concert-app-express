@@ -2,6 +2,7 @@ import QRCode from 'qrcode';
 import { AppError } from '../utils/app-error.js';
 import { logger } from '../utils/logger.js';
 import type { PaymentStorage, ProofUpload } from './payment.storage.js';
+import type { MidtransProvider, MidtransStatusResult } from './providers/midtrans-provider.js';
 import type { QRISProvider } from './providers/qris-provider.js';
 import type {
   Payment,
@@ -27,6 +28,7 @@ export class PaymentService {
     private readonly storage: PaymentStorage,
     private readonly bankTransfer: BankTransferConfig,
     private readonly now: () => Date = () => new Date(),
+    private readonly midtransProvider?: MidtransProvider,
   ) {}
 
   methods() {
@@ -38,6 +40,15 @@ export class PaymentService {
         account_number: this.bankTransfer.accountNumber,
       },
       qris: { available: this.qrisProvider.configured },
+      ...(this.midtransProvider === undefined
+        ? {}
+        : {
+            midtrans: {
+              available: this.midtransProvider.configured,
+              client_key: this.midtransProvider.clientKey,
+              is_production: this.midtransProvider.isProduction,
+            },
+          }),
     };
   }
 
@@ -45,14 +56,36 @@ export class PaymentService {
     const order = await this.repository.getOrderForCustomer(userId, orderId);
     if (order === null) throw new AppError('order not found', 404);
     if (!this.isEligible(order)) throw new AppError('order is not eligible for payment', 409);
-    if (method !== 'bank_transfer' && method !== 'qris') throw new AppError('invalid payment method', 400);
+    if (method !== 'bank_transfer' && method !== 'qris' && method !== 'midtrans') {
+      throw new AppError('invalid payment method', 400);
+    }
     if (method === 'qris' && !this.qrisProvider.configured) throw new AppError('qris provider is not configured', 503);
+    if (method === 'midtrans' && !this.midtransProvider?.configured) {
+      throw new AppError('midtrans provider is not configured', 503);
+    }
 
     const existing = await this.repository.getPaymentByOrderId(order.id);
     if (existing !== null && existing.status !== 'rejected') throw new AppError('payment already exists', 409);
-    const providerData = method === 'qris'
-      ? await this.qrisProvider.create(order.id, order.totalAmount)
-      : { providerReference: null, providerQrData: null, providerExpiresAt: null };
+
+    let providerData: { providerReference: string | null; providerQrData: string | null; providerExpiresAt: Date | null };
+    if (method === 'qris') {
+      providerData = await this.qrisProvider.create(order.id, order.totalAmount);
+    } else if (method === 'midtrans' && this.midtransProvider) {
+      const snap = await this.midtransProvider.createSnapTransaction({
+        orderId: order.id,
+        orderCode: order.orderCode,
+        amount: order.totalAmount,
+        customerName: order.customerName,
+        customerEmail: order.customerEmail,
+      });
+      providerData = {
+        providerReference: snap.providerReference,
+        providerQrData: snap.redirectUrl,
+        providerExpiresAt: snap.expiresAt,
+      };
+    } else {
+      providerData = { providerReference: null, providerQrData: null, providerExpiresAt: null };
+    }
 
     if (existing === null) {
       const created = await this.repository.createPayment(order.id, method, order.totalAmount, providerData);
@@ -140,6 +173,87 @@ export class PaymentService {
     const result = await this.repository.verify({ paymentId, adminId, action, rejectionReason });
     if (typeof result === 'string') throw this.verifyError(result);
     return result;
+  }
+
+  async syncMidtrans(userId: bigint, orderId: bigint): Promise<Payment> {
+    if (!this.midtransProvider?.configured) {
+      throw new AppError('midtrans provider is not configured', 503);
+    }
+    const payment = await this.detail(userId, orderId);
+    if (payment.method !== 'midtrans' || !payment.providerReference) {
+      throw new AppError('payment is not a midtrans transaction', 400);
+    }
+    if (payment.status === 'verified') {
+      return payment;
+    }
+    const status = await this.midtransProvider.getTransactionStatus(payment.providerReference);
+    if (status === null) {
+      return payment;
+    }
+    return this.applyMidtransStatus(payment, status);
+  }
+
+  async handleMidtransNotification(body: unknown): Promise<{ handled: boolean; status?: PaymentStatus }> {
+    if (!this.midtransProvider?.configured) {
+      throw new AppError('midtrans provider is not configured', 503);
+    }
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      throw new AppError('invalid midtrans notification payload', 400);
+    }
+    const payload = body as Record<string, unknown>;
+    const orderId = typeof payload.order_id === 'string' ? payload.order_id.trim() : '';
+    const statusCode = typeof payload.status_code === 'string' ? payload.status_code.trim() : '';
+    const grossAmount = typeof payload.gross_amount === 'string' ? payload.gross_amount.trim() : '';
+    const signatureKey = typeof payload.signature_key === 'string' ? payload.signature_key.trim() : '';
+    const transactionStatus = typeof payload.transaction_status === 'string' ? payload.transaction_status.trim() : '';
+    const fraudStatus = typeof payload.fraud_status === 'string' ? payload.fraud_status.trim() : undefined;
+
+    if (!orderId || !statusCode || !grossAmount || !signatureKey || !transactionStatus) {
+      throw new AppError('invalid midtrans notification payload', 400);
+    }
+    if (!this.midtransProvider.verifySignature(orderId, statusCode, grossAmount, signatureKey)) {
+      throw new AppError('invalid midtrans signature', 403);
+    }
+    if (!this.repository.getPaymentByProviderReference) {
+      return { handled: false };
+    }
+    const payment = await this.repository.getPaymentByProviderReference(orderId);
+    if (payment === null) {
+      return { handled: false };
+    }
+    const updated = await this.applyMidtransStatus(payment, {
+      orderId,
+      statusCode,
+      transactionStatus,
+      fraudStatus,
+      grossAmount,
+    });
+    return { handled: true, status: updated.status };
+  }
+
+  private async applyMidtransStatus(payment: Payment, status: MidtransStatusResult): Promise<Payment> {
+    if (!this.repository.settleProviderPayment) {
+      return payment;
+    }
+    const tx = status.transactionStatus.toLowerCase();
+    const fraud = (status.fraudStatus ?? '').toLowerCase();
+
+    const isSettled =
+      tx === 'settlement' ||
+      (tx === 'capture' && fraud !== 'challenge' && fraud !== 'deny');
+    const isFailed = tx === 'cancel' || tx === 'deny' || tx === 'expire' || tx === 'failure';
+
+    if (isSettled) {
+      const result = await this.repository.settleProviderPayment(payment.id, 'approve', null);
+      if (typeof result === 'string') throw this.verifyError(result);
+      return result;
+    }
+    if (isFailed) {
+      const result = await this.repository.settleProviderPayment(payment.id, 'reject', `Midtrans status: ${tx}`);
+      if (typeof result === 'string') throw this.verifyError(result);
+      return result;
+    }
+    return payment;
   }
 
   private isEligible(order: PaymentOrder): boolean {

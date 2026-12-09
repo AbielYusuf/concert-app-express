@@ -90,5 +90,18 @@ export function paymentControllers(service: PaymentService) {
     sendSuccess(res, input.action === 'approve' ? 'payment approved' : 'payment rejected', adminPayment(payment));
   };
 
-  return { methods, initiate, proof, detail, qr, adminList, adminDetail, adminProof, verify };
+  const syncMidtrans: RequestHandler = async (req: AuthenticatedRequest, res: Response) => {
+    const auth = authenticated(req);
+    const orderId = id(String(req.params.id));
+    if (orderId === null) throw new AppError('invalid order id', 400);
+    const payment = await service.syncMidtrans(auth.userId, orderId);
+    sendSuccess(res, 'payment status synced', customerPayment(payment));
+  };
+
+  const midtransNotification: RequestHandler = async (req, res) => {
+    const result = await service.handleMidtransNotification(req.body);
+    sendSuccess(res, 'notification processed', result);
+  };
+
+  return { methods, initiate, proof, detail, qr, syncMidtrans, midtransNotification, adminList, adminDetail, adminProof, verify };
 }

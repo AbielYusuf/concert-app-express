@@ -16,6 +16,7 @@ import { MysqlDashboardRepository } from './repositories/dashboard.repository.js
 import { MysqlPaymentRepository } from './repositories/payment.repository.js';
 import { LocalPaymentStorage } from './services/payment.storage.js';
 import { PaymentService } from './services/payment.service.js';
+import { HttpMidtransProvider } from './services/providers/midtrans-provider.js';
 import { StaticQRISProvider } from './services/providers/static-qris.js';
 import { MysqlTicketRepository } from './repositories/ticket.repository.js';
 import { TicketService } from './services/ticket.service.js';
@@ -61,11 +62,19 @@ async function startServer(): Promise<void> {
     reportFatal('database connection failed');
     return;
   }
+  const midtransProvider = new HttpMidtransProvider({
+    serverKey: env.midtransServerKey,
+    clientKey: env.midtransClientKey,
+    isProduction: env.midtransIsProduction,
+    ttlMs: parseDurationMs(env.orderPendingTtl),
+  });
   const paymentService = new PaymentService(
     paymentRepository,
     new StaticQRISProvider(parseDurationMs(env.orderPendingTtl)),
     paymentStorage,
     { bankName: env.bankName, accountHolder: env.bankAccountHolder, accountNumber: env.bankAccountNumber },
+    () => new Date(),
+    midtransProvider,
   );
   const ticketService = new TicketService(ticketRepository);
   let shuttingDown = false;
