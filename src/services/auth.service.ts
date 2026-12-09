@@ -81,6 +81,47 @@ export class AuthService {
     if (user === null || user.deletedAt !== null) throw new AppError('user not found', 404);
     return asAuthUser(user);
   }
+
+  async updateProfile(id: bigint, name: string, email: string): Promise<AuthUser> {
+    const cleanName = name.trim();
+    const cleanEmail = normalizeEmail(email);
+    if (!cleanName || [...cleanName].length > 150 || !validEmail(cleanEmail)) {
+      throw new AppError('invalid profile data', 400);
+    }
+    const existing = await this.users.findById(id);
+    if (existing === null || existing.deletedAt !== null) throw new AppError('user not found', 404);
+    if (cleanEmail !== existing.email && (await this.users.countByEmail(cleanEmail)) > 0) {
+      throw new AppError('email already registered', 409);
+    }
+    if (!this.users.updateProfile) {
+      throw new AppError('profile update is not supported', 501);
+    }
+    const updated = await this.users.updateProfile(id, { name: cleanName, email: cleanEmail });
+    if (updated === null || updated.deletedAt !== null) throw new AppError('user not found', 404);
+    return asAuthUser(updated);
+  }
+
+  async changePassword(id: bigint, currentPassword: string, newPassword: string): Promise<void> {
+    if (
+      Buffer.byteLength(currentPassword, 'utf8') > 72 ||
+      [...newPassword].length < 8 ||
+      Buffer.byteLength(newPassword, 'utf8') > 72
+    ) {
+      throw new AppError('new password must be between 8 and 72 characters', 400);
+    }
+    const existing = await this.users.findById(id);
+    if (existing === null || existing.deletedAt !== null) throw new AppError('user not found', 404);
+    const valid = await bcrypt.compare(currentPassword, existing.passwordHash);
+    if (!valid) {
+      throw new AppError('current password is incorrect', 401);
+    }
+    if (!this.users.updatePassword) {
+      throw new AppError('password update is not supported', 501);
+    }
+    const passwordHash = await bcrypt.hash(newPassword, BCRYPT_COST);
+    const ok = await this.users.updatePassword(id, passwordHash);
+    if (!ok) throw new AppError('user not found', 404);
+  }
 }
 
 export { BCRYPT_COST, normalizeEmail };

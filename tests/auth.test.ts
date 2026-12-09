@@ -17,6 +17,19 @@ function repository(seed: StoredUser[] = []): UserRepository {
     async findById(id) { return users.find((u) => u.id === id) ?? null; },
     async countByEmail(email) { return users.filter((u) => u.email === email).length; },
     async create(input) { const user: StoredUser = { ...input, id: nextId++, deletedAt: null }; users.push(user); return user; },
+    async updateProfile(id, input) {
+      const target = users.find((u) => u.id === id && u.deletedAt === null);
+      if (!target) return null;
+      target.name = input.name;
+      target.email = input.email;
+      return target;
+    },
+    async updatePassword(id, passwordHash) {
+      const target = users.find((u) => u.id === id && u.deletedAt === null);
+      if (!target) return false;
+      target.passwordHash = passwordHash;
+      return true;
+    },
   };
 }
 function app(seed: StoredUser[] = []) {
@@ -93,5 +106,53 @@ describe('authentication contract', () => {
     const next = vi.fn();
     requireRole('admin')({ auth: { userId: 9n, role: 'customer' } } as never, {} as never, next);
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 403 }));
+  });
+
+  it('updates authenticated user profile and rejects duplicate emails', async () => {
+    const first = await user();
+    const second = { ...(await user()), email: 'other@example.com' };
+    const { app: target, tokens } = app([first, second]);
+    const token = tokens.generate(first.id, first.role);
+
+    const dup = await request(target)
+      .patch('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Renamed', email: 'OTHER@EXAMPLE.COM' });
+    expect(dup.status).toBe(409);
+
+    const ok = await request(target)
+      .patch('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: '  New Name  ', email: 'NEWNAME@EXAMPLE.COM' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.data.user).toEqual({
+      id: Number(first.id),
+      name: 'New Name',
+      email: 'newname@example.com',
+      role: 'customer',
+    });
+  });
+
+  it('changes password after verifying current password', async () => {
+    const existing = await user('oldpassword123');
+    const { app: target, tokens } = app([existing]);
+    const token = tokens.generate(existing.id, existing.role);
+
+    const wrong = await request(target)
+      .put('/api/v1/auth/me/password')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ current_password: 'wrongpassword', new_password: 'newpassword123' });
+    expect(wrong.status).toBe(401);
+
+    const ok = await request(target)
+      .put('/api/v1/auth/me/password')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ current_password: 'oldpassword123', new_password: 'newpassword123' });
+    expect(ok.status).toBe(200);
+
+    const loginNew = await request(target)
+      .post('/api/v1/auth/login')
+      .send({ email: existing.email, password: 'newpassword123' });
+    expect(loginNew.status).toBe(200);
   });
 });

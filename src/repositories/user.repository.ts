@@ -65,4 +65,27 @@ export class MysqlUserRepository implements UserRepository {
       throw error;
     }
   }
+
+  async updateProfile(id: bigint, input: { name: string; email: string }): Promise<StoredUser | null> {
+    const now = new Date();
+    try {
+      await this.db.execute(
+        'UPDATE users SET name = ?, email = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+        [input.name, input.email, now, id.toString()],
+      );
+      return await this.findById(id);
+    } catch (error) {
+      if (isDuplicateEntryError(error)) throw new AppError('email already registered', 409);
+      throw error;
+    }
+  }
+
+  async updatePassword(id: bigint, passwordHash: string): Promise<boolean> {
+    const now = new Date();
+    const [result] = await this.db.execute(
+      'UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+      [passwordHash, now, id.toString()],
+    );
+    return Number((result as { affectedRows?: number }).affectedRows ?? 0) === 1;
+  }
 }

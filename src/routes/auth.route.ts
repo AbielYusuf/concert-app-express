@@ -9,5 +9,7 @@ export function createAuthRouter(service: AuthService): Router {
   router.post('/register', controller.register);
   router.post('/login', controller.login);
   router.get('/me', authenticate(service.tokenService), controller.me);
+  router.patch('/me', authenticate(service.tokenService), controller.updateMe);
+  router.put('/me/password', authenticate(service.tokenService), controller.changePassword);
   return router;
 }
