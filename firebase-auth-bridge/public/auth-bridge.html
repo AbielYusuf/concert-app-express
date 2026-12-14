@@ -125,14 +125,11 @@
       signOut,
     } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
 
-    const firebaseConfig = {
-      apiKey: "AIzaSyCgBFGs3dJFW4w4a6y4vqgNJspZJzDl6l8",
-      authDomain: "zfest-auth-2026-748df.firebaseapp.com",
-      projectId: "zfest-auth-2026-748df",
-      storageBucket: "zfest-auth-2026-748df.firebasestorage.app",
-      messagingSenderId: "92704037948",
-      appId: "1:92704037948:web:cadb1e54429c606bd53739",
-    };
+    const configRes = await fetch("/__/firebase/init.json", { cache: "no-store" });
+    if (!configRes.ok) {
+      throw new Error("Gagal memuat konfigurasi Firebase Hosting.");
+    }
+    const firebaseConfig = await configRes.json();
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
