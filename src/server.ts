@@ -7,6 +7,7 @@ import { logger } from './utils/logger.js';
 import { checkDatabaseConnection, disconnectMysql, getMysqlPool } from './config/mysql.js';
 import { MysqlUserRepository } from './repositories/user.repository.js';
 import { AuthService, createTokenService } from './services/auth.service.js';
+import { FirebaseAuthVerifier } from './services/providers/google-oauth.js';
 import { MasterService } from './services/master.service.js';
 import { MysqlArtistRepository, MysqlCategoryRepository, MysqlEventRepository } from './repositories/master.repository.js';
 import { OrderService } from './services/order.service.js';
@@ -43,7 +44,11 @@ async function startServer(): Promise<void> {
 
   const ttlSeconds = parseDurationSeconds(env.jwtExpiration);
   const db = getMysqlPool(env.databaseUrl);
-  const authService = new AuthService(new MysqlUserRepository(db), createTokenService(env.jwtSecret, ttlSeconds));
+  const authService = new AuthService(
+    new MysqlUserRepository(db),
+    createTokenService(env.jwtSecret, ttlSeconds),
+    new FirebaseAuthVerifier(env.firebaseProjectId),
+  );
   const masterService = new MasterService(new MysqlArtistRepository(db), new MysqlEventRepository(db), new MysqlCategoryRepository(db));
   const orderService = new OrderService(new MysqlOrderRepository(db), parseDurationMs(env.orderPendingTtl));
   const dashboardService = new DashboardService(new MysqlDashboardRepository(db));

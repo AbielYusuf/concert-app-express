@@ -1,7 +1,9 @@
+import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { AppError } from '../utils/app-error.js';
 import type { AuthUser, StoredUser, UserRepository } from '../types/auth.types.js';
+import type { GoogleOAuthVerifier, GoogleUserProfile } from './providers/google-oauth.js';
 
 const { sign, verify } = jwt;
 
@@ -47,8 +49,20 @@ export function createTokenService(secret: string, ttlSeconds: number): TokenSer
 }
 
 export class AuthService {
-  constructor(private readonly users: UserRepository, private readonly tokens: TokenService) {}
+  constructor(
+    private readonly users: UserRepository,
+    private readonly tokens: TokenService,
+    private readonly googleVerifier?: GoogleOAuthVerifier,
+  ) {}
   get tokenService(): TokenService { return this.tokens; }
+
+  providers() {
+    return {
+      google: {
+        enabled: Boolean(this.googleVerifier?.configured),
+      },
+    };
+  }
 
   async register(name: string, email: string, password: string): Promise<{ user: AuthUser; token: string }> {
     const cleanName = name.trim();
@@ -121,6 +135,36 @@ export class AuthService {
     const passwordHash = await bcrypt.hash(newPassword, BCRYPT_COST);
     const ok = await this.users.updatePassword(id, passwordHash);
     if (!ok) throw new AppError('user not found', 404);
+  }
+
+  async loginWithGoogle(firebaseToken: string): Promise<{ user: AuthUser; token: string }> {
+    if (!this.googleVerifier?.configured) {
+      throw new AppError('firebase auth is not configured', 503);
+    }
+    const profile = await this.googleVerifier.verify(firebaseToken);
+    return this.finishGoogleLogin(profile);
+  }
+
+  private async finishGoogleLogin(profile: GoogleUserProfile): Promise<{ user: AuthUser; token: string }> {
+    const cleanEmail = normalizeEmail(profile.email);
+    const existing = await this.users.findByEmail(cleanEmail);
+    if (existing !== null) {
+      if (existing.deletedAt !== null || !validRole(existing.role)) {
+        throw new AppError('invalid credentials', 401);
+      }
+      return { user: asAuthUser(existing), token: this.tokens.generate(existing.id, existing.role) };
+    }
+
+    const cleanName = (profile.name.trim() || cleanEmail.split('@')[0] || 'Z FEST Member').slice(0, 150);
+    const randomPassword = randomBytes(24).toString('hex');
+    const passwordHash = await bcrypt.hash(randomPassword, BCRYPT_COST);
+    const created = await this.users.create({
+      name: cleanName,
+      email: cleanEmail,
+      passwordHash,
+      role: 'customer',
+    });
+    return { user: asAuthUser(created), token: this.tokens.generate(created.id, created.role) };
   }
 }
 

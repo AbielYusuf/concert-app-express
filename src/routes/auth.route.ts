@@ -6,8 +6,10 @@ import { createAuthController } from '../controllers/auth.controller.js';
 export function createAuthRouter(service: AuthService): Router {
   const router = Router();
   const controller = createAuthController(service);
+  router.get('/providers', controller.providers);
   router.post('/register', controller.register);
   router.post('/login', controller.login);
+  router.post('/google', controller.googleLogin);
   router.get('/me', authenticate(service.tokenService), controller.me);
   router.patch('/me', authenticate(service.tokenService), controller.updateMe);
   router.put('/me/password', authenticate(service.tokenService), controller.changePassword);

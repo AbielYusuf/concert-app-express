@@ -81,6 +81,7 @@ const rawEnvSchema = z.object({
   MIDTRANS_SERVER_KEY: z.string().trim().default(''),
   MIDTRANS_CLIENT_KEY: z.string().trim().default(''),
   MIDTRANS_IS_PRODUCTION: z.enum(['true', 'false']).default('false'),
+  FIREBASE_PROJECT_ID: z.string().trim().default(''),
   STORAGE_PATH: z.string().trim().min(1, 'STORAGE_PATH must not be empty').default('storage/payment-proofs'),
   PAYMENT_MAX_UPLOAD: z.coerce
     .number()
@@ -112,6 +113,7 @@ export interface Env {
   readonly midtransServerKey: string;
   readonly midtransClientKey: string;
   readonly midtransIsProduction: boolean;
+  readonly firebaseProjectId: string;
   readonly storagePath: string;
   readonly paymentMaxUpload: number;
   readonly rateLimitEnabled: boolean;
@@ -244,6 +246,7 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     midtransServerKey: raw.MIDTRANS_SERVER_KEY,
     midtransClientKey: raw.MIDTRANS_CLIENT_KEY,
     midtransIsProduction: raw.MIDTRANS_IS_PRODUCTION === 'true',
+    firebaseProjectId: raw.FIREBASE_PROJECT_ID,
     storagePath: raw.STORAGE_PATH,
     paymentMaxUpload: raw.PAYMENT_MAX_UPLOAD,
     rateLimitEnabled: raw.RATE_LIMIT_ENABLED === undefined ? raw.NODE_ENV === 'production' : raw.RATE_LIMIT_ENABLED === 'true',
