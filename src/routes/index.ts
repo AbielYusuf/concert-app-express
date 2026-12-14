@@ -15,6 +15,8 @@ import { createPaymentRouter } from './payment.route.js';
 import type { PaymentService } from '../services/payment.service.js';
 import { createTicketRouter } from './ticket.route.js';
 import type { TicketService } from '../services/ticket.service.js';
+import { createMediaRouter } from './media.route.js';
+import type { MediaStorage } from '../services/media.storage.js';
 
 export interface ApiRouterOptions {
   checkDatabase: DatabaseHealthCheck;
@@ -25,6 +27,7 @@ export interface ApiRouterOptions {
   dashboardService?: DashboardService;
   paymentService?: PaymentService;
   ticketService?: TicketService;
+  mediaStorage?: MediaStorage;
   paymentMaxUpload?: number;
 }
 
@@ -37,5 +40,6 @@ export function createApiRouter(options: ApiRouterOptions): Router {
   if (options.authService !== undefined && options.dashboardService !== undefined) router.use(createDashboardRouter(options.dashboardService, options.authService));
   if (options.authService !== undefined && options.paymentService !== undefined) router.use(createPaymentRouter(options.paymentService, options.authService, options.paymentMaxUpload ?? 5_242_880));
   if (options.authService !== undefined && options.ticketService !== undefined) router.use(createTicketRouter(options.ticketService, options.authService));
+  if (options.authService !== undefined && options.mediaStorage !== undefined) router.use(createMediaRouter(options.mediaStorage, options.authService, options.paymentMaxUpload ?? 5_242_880));
   return router;
 }

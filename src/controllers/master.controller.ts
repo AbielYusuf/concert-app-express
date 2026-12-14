@@ -53,14 +53,30 @@ export function masterControllers(service: MasterService) {
 
   const artistCreate: RequestHandler = async (req, res) => {
     const input = body(req, 'invalid artist data');
-    const artist = await service.artistCreate({ name: input.name as string, description: (input.description ?? null) as string | null, photo: (input.photo ?? null) as string | null });
+    const artist = await service.artistCreate({
+      name: input.name as string,
+      description: (input.description ?? null) as string | null,
+      photo: (input.photo ?? null) as string | null,
+      genre: (input.genre ?? null) as string | null,
+      origin: (input.origin ?? null) as string | null,
+      instagramUrl: (input.instagram_url ?? null) as string | null,
+      spotifyUrl: (input.spotify_url ?? null) as string | null,
+    });
     sendSuccess(res, 'artist created', pubArtist(artist), 201);
   };
 
   const artistUpdate: RequestHandler = async (req, res) => {
     const artistId = pathId(req.params.id, 'invalid artist id');
     const input = body(req, 'invalid artist data');
-    const artist = await service.artistUpdate(artistId, { name: input.name as string, description: (input.description ?? null) as string | null, photo: (input.photo ?? null) as string | null });
+    const artist = await service.artistUpdate(artistId, {
+      name: input.name as string,
+      description: (input.description ?? null) as string | null,
+      photo: (input.photo ?? null) as string | null,
+      genre: (input.genre ?? null) as string | null,
+      origin: (input.origin ?? null) as string | null,
+      instagramUrl: (input.instagram_url ?? null) as string | null,
+      spotifyUrl: (input.spotify_url ?? null) as string | null,
+    });
     sendSuccess(res, 'artist updated', pubArtist(artist));
   };
 

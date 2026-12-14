@@ -1,11 +1,15 @@
 import { isDuplicateEntryError, withTransaction, type MysqlClient, type MysqlExecutor, type ResultSetHeader, type RowDataPacket } from '../config/mysql.js';
-import type { Artist, ArtistRepository, Category, CategoryAvailability, CategoryOccupiedSeats, CategoryRepository, EventRecord, EventRepository, EventStatus, EventSummary, SalesStatus } from '../types/master.types.js';
+import type { Artist, ArtistRepository, ArtistWriteInput, Category, CategoryAvailability, CategoryOccupiedSeats, CategoryRepository, EventRecord, EventRepository, EventStatus, EventSummary, SalesStatus } from '../types/master.types.js';
 
 interface ArtistRow extends RowDataPacket {
   id: number | bigint;
   name: string;
   description: string | null;
   photo: string | null;
+  genre: string | null;
+  origin: string | null;
+  instagram_url: string | null;
+  spotify_url: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -59,6 +63,10 @@ function mapArtistRow(row: ArtistRow, events: EventSummary[] = []): Artist {
     name: row.name,
     description: row.description,
     photo: row.photo,
+    genre: row.genre ?? null,
+    origin: row.origin ?? null,
+    instagramUrl: row.instagram_url ?? null,
+    spotifyUrl: row.spotify_url ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     events,
@@ -128,7 +136,7 @@ async function hydrateEvents(db: MysqlExecutor, rows: EventRow[]): Promise<Event
   const placeholders = ids.map(() => '?').join(', ');
   const [[artistRows], [categoryRows]] = await Promise.all([
     db.query<EventArtistRow[]>(
-      `SELECT ea.event_id, a.id, a.name, a.description, a.photo, a.created_at, a.updated_at
+      `SELECT ea.event_id, a.id, a.name, a.description, a.photo, a.genre, a.origin, a.instagram_url, a.spotify_url, a.created_at, a.updated_at
        FROM event_artists ea
        JOIN artists a ON a.id = ea.artist_id
        WHERE ea.event_id IN (${placeholders})`,
@@ -168,11 +176,11 @@ export class MysqlArtistRepository implements ArtistRepository {
   constructor(private readonly db: MysqlClient) {}
 
   async list(q: string, limit: number, offset: number) {
-    const whereSql = q ? 'WHERE name LIKE ?' : '';
-    const params = q ? [`%${q}%`] : [];
+    const whereSql = q ? 'WHERE name LIKE ? OR genre LIKE ? OR origin LIKE ?' : '';
+    const params = q ? [`%${q}%`, `%${q}%`, `%${q}%`] : [];
     const [[rows], [totals]] = await Promise.all([
       this.db.query<ArtistRow[]>(
-        `SELECT id, name, description, photo, created_at, updated_at FROM artists ${whereSql} ORDER BY name ASC, id ASC LIMIT ? OFFSET ?`,
+        `SELECT id, name, description, photo, genre, origin, instagram_url, spotify_url, created_at, updated_at FROM artists ${whereSql} ORDER BY name ASC, id ASC LIMIT ? OFFSET ?`,
         [...params, limit, offset],
       ),
       this.db.query<Array<RowDataPacket & { total: number | bigint }>>(
@@ -185,7 +193,7 @@ export class MysqlArtistRepository implements ArtistRepository {
 
   async get(id: bigint) {
     const [rows] = await this.db.query<ArtistRow[]>(
-      'SELECT id, name, description, photo, created_at, updated_at FROM artists WHERE id = ? LIMIT 1',
+      'SELECT id, name, description, photo, genre, origin, instagram_url, spotify_url, created_at, updated_at FROM artists WHERE id = ? LIMIT 1',
       [id.toString()],
     );
     if (rows.length === 0) return null;
@@ -193,22 +201,42 @@ export class MysqlArtistRepository implements ArtistRepository {
     return hydrated[0] ?? null;
   }
 
-  async create(value: Pick<Artist, 'name' | 'description' | 'photo'>) {
+  async create(value: ArtistWriteInput) {
     const now = new Date();
     const [result] = await this.db.execute<ResultSetHeader>(
-      'INSERT INTO artists (name, description, photo, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-      [value.name, value.description, value.photo, now, now],
+      'INSERT INTO artists (name, description, photo, genre, origin, instagram_url, spotify_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        value.name,
+        value.description,
+        value.photo,
+        value.genre ?? null,
+        value.origin ?? null,
+        value.instagramUrl ?? null,
+        value.spotifyUrl ?? null,
+        now,
+        now,
+      ],
     );
     const created = await this.get(BigInt(result.insertId));
     if (created === null) throw new Error('created artist not found');
     return created;
   }
 
-  async update(id: bigint, value: Pick<Artist, 'name' | 'description' | 'photo'>) {
+  async update(id: bigint, value: ArtistWriteInput) {
     const now = new Date();
     const [result] = await this.db.execute<ResultSetHeader>(
-      'UPDATE artists SET name = ?, description = ?, photo = ?, updated_at = ? WHERE id = ?',
-      [value.name, value.description, value.photo, now, id.toString()],
+      'UPDATE artists SET name = ?, description = ?, photo = ?, genre = ?, origin = ?, instagram_url = ?, spotify_url = ?, updated_at = ? WHERE id = ?',
+      [
+        value.name,
+        value.description,
+        value.photo,
+        value.genre ?? null,
+        value.origin ?? null,
+        value.instagramUrl ?? null,
+        value.spotifyUrl ?? null,
+        now,
+        id.toString(),
+      ],
     );
     return result.affectedRows === 1 ? this.get(id) : null;
   }

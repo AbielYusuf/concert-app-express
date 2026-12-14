@@ -14,6 +14,7 @@ import type { OrderService } from './services/order.service.js';
 import type { DashboardService } from './services/dashboard.service.js';
 import type { PaymentService } from './services/payment.service.js';
 import type { TicketService } from './services/ticket.service.js';
+import type { MediaStorage } from './services/media.storage.js';
 
 const JSON_BODY_LIMIT = '1mb';
 
@@ -27,13 +28,14 @@ export interface CreateAppOptions {
   dashboardService?: DashboardService;
   paymentService?: PaymentService;
   ticketService?: TicketService;
+  mediaStorage?: MediaStorage;
 }
 
 /**
  * Builds the Express application without binding a port, which keeps it
  * directly testable with Supertest.
  */
-export function createApp({ env, checkDatabase, isDraining, authService, masterService, orderService, dashboardService, paymentService, ticketService }: CreateAppOptions): Express {
+export function createApp({ env, checkDatabase, isDraining, authService, masterService, orderService, dashboardService, paymentService, ticketService, mediaStorage }: CreateAppOptions): Express {
   const app = express();
 
   if (env.trustProxyHops > 0) app.set('trust proxy', env.trustProxyHops);
@@ -87,6 +89,7 @@ export function createApp({ env, checkDatabase, isDraining, authService, masterS
     ...(dashboardService === undefined ? {} : { dashboardService }),
     ...(paymentService === undefined ? {} : { paymentService }),
     ...(ticketService === undefined ? {} : { ticketService }),
+    ...(mediaStorage === undefined ? {} : { mediaStorage }),
   };
   app.use('/api/v1', createApiRouter(apiOptions));
 

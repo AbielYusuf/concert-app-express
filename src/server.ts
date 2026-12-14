@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import type { Server } from 'node:http';
+import { dirname, join } from 'node:path';
 import { createApp } from './app.js';
 import { EnvironmentValidationError, loadEnv, type Env } from './config/env.js';
 import { parseDurationMs, parseDurationSeconds } from './utils/duration.js';
@@ -16,6 +17,7 @@ import { DashboardService } from './services/dashboard.service.js';
 import { MysqlDashboardRepository } from './repositories/dashboard.repository.js';
 import { MysqlPaymentRepository } from './repositories/payment.repository.js';
 import { LocalPaymentStorage } from './services/payment.storage.js';
+import { LocalMediaStorage } from './services/media.storage.js';
 import { PaymentService } from './services/payment.service.js';
 import { HttpMidtransProvider } from './services/providers/midtrans-provider.js';
 import { StaticQRISProvider } from './services/providers/static-qris.js';
@@ -55,11 +57,13 @@ async function startServer(): Promise<void> {
   const ticketRepository = new MysqlTicketRepository(db);
   const paymentRepository = new MysqlPaymentRepository(db, ticketRepository);
   const paymentStorage = new LocalPaymentStorage(env.storagePath, env.paymentMaxUpload);
+  const mediaStorage = new LocalMediaStorage(join(dirname(env.storagePath), 'media'), env.paymentMaxUpload);
   try {
     await paymentStorage.ensureReady();
+    await mediaStorage.ensureReady();
   } catch (error) {
     await disconnectMysql();
-    reportFatal(error instanceof Error ? error.message : 'payment proof storage is not writable');
+    reportFatal(error instanceof Error ? error.message : 'storage is not writable');
     return;
   }
   if (!(await checkDatabaseConnection())) {
@@ -83,7 +87,7 @@ async function startServer(): Promise<void> {
   );
   const ticketService = new TicketService(ticketRepository);
   let shuttingDown = false;
-  const app = createApp({ env, checkDatabase: checkDatabaseConnection, isDraining: () => shuttingDown, authService, masterService, orderService, dashboardService, paymentService, ticketService });
+  const app = createApp({ env, checkDatabase: checkDatabaseConnection, isDraining: () => shuttingDown, authService, masterService, orderService, dashboardService, paymentService, ticketService, mediaStorage });
   const server = app.listen(env.port, () => {
     logger.info('server_listening', { port: env.port, database: env.databaseName });
   });

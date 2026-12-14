@@ -7,7 +7,15 @@ const zeroEventTime = new Date('0001-01-01T00:00:00.000Z').getTime();
 
 type EventInput = Omit<EventRecord, 'id' | 'artists' | 'ticketCategories' | 'createdAt' | 'updatedAt' | 'status' | 'salesStatus'> & { status: EventStatus | ''; salesStatus: SalesStatus | '' };
 type NormalizedEventInput = Omit<EventRecord, 'id' | 'artists' | 'ticketCategories' | 'createdAt' | 'updatedAt'>;
-type ArtistInput = { name: string; description: string | null; photo: string | null };
+type ArtistInput = {
+  name: string;
+  description: string | null;
+  photo: string | null;
+  genre?: string | null;
+  origin?: string | null;
+  instagramUrl?: string | null;
+  spotifyUrl?: string | null;
+};
 type CategoryInput = { name: string; price: string; quota: number };
 
 function normalizeCategoryPrice(value: string): string | null {
@@ -54,15 +62,41 @@ export class MasterService {
     return item;
   }
 
+  private validateOptionalHttpUrl(value: string | null | undefined, maxLength: number): string | null {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'string') throw new AppError('invalid artist data', 400);
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if ([...trimmed].length > maxLength || !/^https?:\/\//i.test(trimmed)) {
+      throw new AppError('invalid artist data', 400);
+    }
+    return trimmed;
+  }
+
   private validateArtist(value: ArtistInput): ArtistInput {
     if (typeof value.name !== 'string' || !value.name.trim() || [...value.name].length > 150 ||
       (value.description !== null && typeof value.description !== 'string') ||
       (value.photo !== null && typeof value.photo !== 'string') ||
+      (value.genre !== undefined && value.genre !== null && typeof value.genre !== 'string') ||
+      (value.origin !== undefined && value.origin !== null && typeof value.origin !== 'string') ||
       (value.description !== null && [...value.description].length > 65535) ||
-      (value.photo !== null && [...value.photo].length > 500)) {
+      (value.photo !== null && [...value.photo].length > 500) ||
+      (typeof value.genre === 'string' && [...value.genre.trim()].length > 100) ||
+      (typeof value.origin === 'string' && [...value.origin.trim()].length > 120)) {
       throw new AppError('invalid artist data', 400);
     }
-    return { ...value, name: value.name.trim() };
+    const genre = typeof value.genre === 'string' && value.genre.trim() ? value.genre.trim() : null;
+    const origin = typeof value.origin === 'string' && value.origin.trim() ? value.origin.trim() : null;
+    const instagramUrl = this.validateOptionalHttpUrl(value.instagramUrl, 500);
+    const spotifyUrl = this.validateOptionalHttpUrl(value.spotifyUrl, 500);
+    return {
+      ...value,
+      name: value.name.trim(),
+      genre,
+      origin,
+      instagramUrl,
+      spotifyUrl,
+    };
   }
 
   async artistCreate(value: ArtistInput) {

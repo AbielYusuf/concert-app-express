@@ -18,9 +18,9 @@ export function rateLimitBucket(method: string, path: string): RateLimitBucket |
   const normalizedPath = path.toLowerCase().replace(/\/+$/, '') || '/';
   if (normalizedPath === '/api/v1/health') return null;
   if (method === 'POST' && /^\/api\/v1\/auth\/(?:login|register)$/.test(normalizedPath)) return 'auth';
-  if (method === 'POST' && /^\/api\/v1\/orders\/\d+\/payment\/proof$/.test(normalizedPath)) return 'upload';
+  if (method === 'POST' && (/^\/api\/v1\/orders\/\d+\/payment\/proof$/.test(normalizedPath) || normalizedPath === '/api/v1/admin/uploads')) return 'upload';
   if (method === 'POST' && (normalizedPath === '/api/v1/orders' || /^\/api\/v1\/admin\/payments\/\d+\/verify$/.test(normalizedPath))) return 'order';
-  if (method === 'GET' && (normalizedPath === '/api/v1/events' || normalizedPath === '/api/v1/artists' || /^\/api\/v1\/(?:events|artists)\/\d+$/.test(normalizedPath) || /^\/api\/v1\/events\/\d+\/ticket-categories$/.test(normalizedPath))) return 'public';
+  if (method === 'GET' && (normalizedPath === '/api/v1/events' || normalizedPath === '/api/v1/artists' || /^\/api\/v1\/(?:events|artists)\/\d+$/.test(normalizedPath) || /^\/api\/v1\/events\/\d+\/ticket-categories$/.test(normalizedPath) || /^\/api\/v1\/media\/[^/]+$/.test(normalizedPath))) return 'public';
   return 'general';
 }
 

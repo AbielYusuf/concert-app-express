@@ -189,4 +189,38 @@ describe('master data migration', () => {
     expect(wrongType.status).toBe(400);
     expect(wrongType.body.message).toBe('invalid artist data');
   });
+
+  it('stores optional artist festival metadata and rejects unsafe social URLs', async () => {
+    const { app, admin } = testApp();
+    const created = await request(app)
+      .post('/api/v1/admin/artists')
+      .set('Authorization', bearer(admin))
+      .send({
+        name: 'Hindia',
+        description: 'Alternative Indonesian soloist',
+        photo: '/api/v1/media/abcdef0123456789abcdef0123456789.jpg',
+        genre: 'Indie Pop',
+        origin: 'Jakarta, Indonesia',
+        instagram_url: 'https://instagram.com/wordfangs',
+        spotify_url: 'https://open.spotify.com/artist/123',
+      });
+    expect(created.status).toBe(201);
+    expect(created.body.data).toMatchObject({
+      name: 'Hindia',
+      genre: 'Indie Pop',
+      origin: 'Jakarta, Indonesia',
+      instagram_url: 'https://instagram.com/wordfangs',
+      spotify_url: 'https://open.spotify.com/artist/123',
+    });
+
+    const badSocial = await request(app)
+      .post('/api/v1/admin/artists')
+      .set('Authorization', bearer(admin))
+      .send({
+        name: 'Bad Link Artist',
+        instagram_url: 'javascript:alert(1)',
+      });
+    expect(badSocial.status).toBe(400);
+    expect(badSocial.body.message).toBe('invalid artist data');
+  });
 });

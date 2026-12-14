@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS `artists` (
   `name` VARCHAR(150) NOT NULL,
   `description` TEXT NULL,
   `photo` VARCHAR(500) NULL DEFAULT NULL,
+  `genre` VARCHAR(100) NULL DEFAULT NULL,
+  `origin` VARCHAR(120) NULL DEFAULT NULL,
+  `instagram_url` VARCHAR(500) NULL DEFAULT NULL,
+  `spotify_url` VARCHAR(500) NULL DEFAULT NULL,
   `created_at` DATETIME(6) NOT NULL,
   `updated_at` DATETIME(6) NOT NULL,
   PRIMARY KEY (`id`)
