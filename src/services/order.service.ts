@@ -39,7 +39,7 @@ export class OrderService {
         for (const s of raw.seat_labels) {
           if (typeof s !== 'string') throw new AppError('invalid seat selection', 400);
           const clean = s.trim().toUpperCase();
-          if (!/^[A-Z]\d{1,2}$/.test(clean) || seatSet.has(clean)) {
+          if (!/^(?:[A-Z0-9]{1,6}-)?[A-Z]{1,2}\d{1,3}$/.test(clean) || seatSet.has(clean)) {
             throw new AppError('invalid seat selection', 400);
           }
           seatSet.add(clean);

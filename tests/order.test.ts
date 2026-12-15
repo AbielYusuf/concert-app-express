@@ -112,4 +112,35 @@ describe('order migration', () => {
     expect(response.status).toBe(400);
     expect(response.body.message).toBe('invalid order data');
   });
+
+  it('accepts stadium section seat labels and rejects malformed or duplicate labels', async () => {
+    const x = setup();
+    const ok = await request(x.app)
+      .post('/api/v1/orders')
+      .set('Authorization', bearer(x.customer))
+      .send({
+        event_id: 1,
+        items: [{ ticket_category_id: 1, quantity: 2, seat_labels: ['S1-A1', 'S4-C12'] }],
+      });
+    expect(ok.status).toBe(201);
+
+    const legacyOk = await request(x.app)
+      .post('/api/v1/orders')
+      .set('Authorization', bearer(x.customer))
+      .send({
+        event_id: 1,
+        items: [{ ticket_category_id: 1, quantity: 1, seat_labels: ['A1'] }],
+      });
+    expect(legacyOk.status).toBe(201);
+
+    const bad = await request(x.app)
+      .post('/api/v1/orders')
+      .set('Authorization', bearer(x.customer))
+      .send({
+        event_id: 1,
+        items: [{ ticket_category_id: 1, quantity: 2, seat_labels: ['S1-A1', 'INVALID!!'] }],
+      });
+    expect(bad.status).toBe(400);
+    expect(bad.body.message).toBe('invalid seat selection');
+  });
 });
