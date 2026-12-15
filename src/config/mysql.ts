@@ -15,6 +15,7 @@ export function createMysqlPool(databaseUrl: string): Pool {
     connectionLimit: 10,
     decimalNumbers: false,
     allowPublicKeyRetrieval: true,
+    timezone: 'Z',
   });
 }
 
