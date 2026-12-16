@@ -32,9 +32,9 @@ function repository(seed: StoredUser[] = []): UserRepository {
     },
   };
 }
-function app(seed: StoredUser[] = []) {
+function app(seed: StoredUser[] = [], exposeDevResetCode = false) {
   const tokens = createTokenService(SECRET, 86400);
-  const service = new AuthService(repository(seed), tokens);
+  const service = new AuthService(repository(seed), tokens, undefined, exposeDevResetCode);
   return { app: createApp({ env: testEnv(), checkDatabase: async () => true, authService: service }), tokens };
 }
 async function user(password = 'password123'): Promise<StoredUser> {
@@ -154,5 +154,33 @@ describe('authentication contract', () => {
       .post('/api/v1/auth/login')
       .send({ email: existing.email, password: 'newpassword123' });
     expect(loginNew.status).toBe(200);
+  });
+
+  it('issues 6-digit password reset code and resets password cleanly', async () => {
+    const existing = await user('initialpass123');
+    const { app: target } = app([existing], true);
+
+    const forgot = await request(target)
+      .post('/api/v1/auth/forgot-password')
+      .send({ email: existing.email });
+    expect(forgot.status).toBe(200);
+    expect(forgot.body.data.sent).toBe(true);
+    const code = forgot.body.data.dev_reset_code as string;
+    expect(code).toMatch(/^\d{6}$/);
+
+    const badCode = await request(target)
+      .post('/api/v1/auth/reset-password')
+      .send({ email: existing.email, code: '000000', new_password: 'resetpassword99' });
+    expect(badCode.status).toBe(400);
+
+    const resetOk = await request(target)
+      .post('/api/v1/auth/reset-password')
+      .send({ email: existing.email, code, new_password: 'resetpassword99' });
+    expect(resetOk.status).toBe(200);
+
+    const loginReset = await request(target)
+      .post('/api/v1/auth/login')
+      .send({ email: existing.email, password: 'resetpassword99' });
+    expect(loginReset.status).toBe(200);
   });
 });

@@ -52,6 +52,7 @@ async function startServer(): Promise<void> {
     new MysqlUserRepository(db),
     createTokenService(env.jwtSecret, ttlSeconds),
     new FirebaseAuthVerifier(env.firebaseProjectId),
+    env.nodeEnv !== 'production',
   );
   const masterService = new MasterService(new MysqlArtistRepository(db), new MysqlEventRepository(db), new MysqlCategoryRepository(db));
   const orderService = new OrderService(new MysqlOrderRepository(db), parseDurationMs(env.orderPendingTtl));

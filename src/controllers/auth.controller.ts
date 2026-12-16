@@ -13,6 +13,8 @@ const googleLoginSchema = z.object({
 });
 const updateProfileSchema = z.object({ name: z.string(), email: z.string() });
 const changePasswordSchema = z.object({ current_password: z.string(), new_password: z.string() });
+const forgotPasswordSchema = z.object({ email: z.string() });
+const resetPasswordSchema = z.object({ email: z.string(), code: z.string(), new_password: z.string() });
 function parse<T>(schema: z.ZodType<T>, body: unknown): T { const result = schema.safeParse(body); if (!result.success) throw new AppError('invalid request', 400); return result.data; }
 function responseData(result: { user: Parameters<typeof publicUser>[0]; token: string }, ttlSeconds: number) { return { user: publicUser(result.user), access_token: result.token, token_type: 'Bearer', expires_in: ttlSeconds }; }
 
@@ -24,6 +26,8 @@ export function createAuthController(service: AuthService): {
   me: RequestHandler;
   updateMe: RequestHandler;
   changePassword: RequestHandler;
+  forgotPassword: RequestHandler;
+  resetPassword: RequestHandler;
 } {
   return {
     providers: (_req, res) => {
@@ -50,6 +54,16 @@ export function createAuthController(service: AuthService): {
       const body = parse(changePasswordSchema, req.body);
       await service.changePassword(auth.userId, body.current_password, body.new_password);
       sendSuccess(res, 'password updated', { updated: true });
+    },
+    forgotPassword: async (req, res) => {
+      const body = parse(forgotPasswordSchema, req.body);
+      const result = await service.requestPasswordReset(body.email);
+      sendSuccess(res, 'if an account exists for this email, a reset code has been issued', result);
+    },
+    resetPassword: async (req, res) => {
+      const body = parse(resetPasswordSchema, req.body);
+      await service.resetPassword(body.email, body.code, body.new_password);
+      sendSuccess(res, 'password has been reset successfully', { reset: true });
     },
   };
 }

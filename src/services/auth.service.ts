@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { AppError } from '../utils/app-error.js';
@@ -8,6 +8,8 @@ import type { GoogleOAuthVerifier, GoogleUserProfile } from './providers/google-
 const { sign, verify } = jwt;
 
 const BCRYPT_COST = 10;
+const RESET_CODE_TTL_MS = 15 * 60 * 1000;
+const RESET_CODE_MAX_ATTEMPTS = 5;
 const ROLES = ['customer', 'admin'] as const;
 export type Role = (typeof ROLES)[number];
 
@@ -49,10 +51,16 @@ export function createTokenService(secret: string, ttlSeconds: number): TokenSer
 }
 
 export class AuthService {
+  private readonly resetCodes = new Map<
+    string,
+    { userId: bigint; codeHash: Buffer; expiresAt: number; attempts: number }
+  >();
+
   constructor(
     private readonly users: UserRepository,
     private readonly tokens: TokenService,
     private readonly googleVerifier?: GoogleOAuthVerifier,
+    private readonly exposeDevResetCode = false,
   ) {}
   get tokenService(): TokenService { return this.tokens; }
 
@@ -134,6 +142,68 @@ export class AuthService {
     }
     const passwordHash = await bcrypt.hash(newPassword, BCRYPT_COST);
     const ok = await this.users.updatePassword(id, passwordHash);
+    if (!ok) throw new AppError('user not found', 404);
+  }
+
+  async requestPasswordReset(
+    email: string,
+  ): Promise<{ sent: boolean; expires_in_minutes: number; dev_reset_code?: string }> {
+    const cleanEmail = normalizeEmail(email);
+    if (!validEmail(cleanEmail)) {
+      throw new AppError('invalid email address', 400);
+    }
+    const now = Date.now();
+    for (const [key, entry] of this.resetCodes) {
+      if (entry.expiresAt <= now) this.resetCodes.delete(key);
+    }
+    const existing = await this.users.findByEmail(cleanEmail);
+    if (existing === null || existing.deletedAt !== null) {
+      return { sent: true, expires_in_minutes: 15 };
+    }
+    const code = String(randomInt(100_000, 1_000_000));
+    const codeHash = createHash('sha256').update(code).digest();
+    this.resetCodes.set(cleanEmail, {
+      userId: existing.id,
+      codeHash,
+      expiresAt: now + RESET_CODE_TTL_MS,
+      attempts: 0,
+    });
+    return {
+      sent: true,
+      expires_in_minutes: 15,
+      ...(this.exposeDevResetCode ? { dev_reset_code: code } : {}),
+    };
+  }
+
+  async resetPassword(email: string, code: string, newPassword: string): Promise<void> {
+    const cleanEmail = normalizeEmail(email);
+    const cleanCode = code.trim();
+    if (!validEmail(cleanEmail) || !/^\d{6}$/.test(cleanCode)) {
+      throw new AppError('invalid or expired reset code', 400);
+    }
+    if ([...newPassword].length < 8 || Buffer.byteLength(newPassword, 'utf8') > 72) {
+      throw new AppError('new password must be between 8 and 72 characters', 400);
+    }
+    const entry = this.resetCodes.get(cleanEmail);
+    if (entry === undefined || entry.expiresAt <= Date.now()) {
+      this.resetCodes.delete(cleanEmail);
+      throw new AppError('invalid or expired reset code', 400);
+    }
+    if (entry.attempts >= RESET_CODE_MAX_ATTEMPTS) {
+      this.resetCodes.delete(cleanEmail);
+      throw new AppError('too many invalid reset attempts, please request a new code', 429);
+    }
+    const candidateHash = createHash('sha256').update(cleanCode).digest();
+    if (candidateHash.length !== entry.codeHash.length || !timingSafeEqual(candidateHash, entry.codeHash)) {
+      entry.attempts += 1;
+      throw new AppError('invalid or expired reset code', 400);
+    }
+    if (!this.users.updatePassword) {
+      throw new AppError('password reset is not supported', 501);
+    }
+    const passwordHash = await bcrypt.hash(newPassword, BCRYPT_COST);
+    const ok = await this.users.updatePassword(entry.userId, passwordHash);
+    this.resetCodes.delete(cleanEmail);
     if (!ok) throw new AppError('user not found', 404);
   }
 
