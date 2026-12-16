@@ -23,6 +23,8 @@ import { HttpMidtransProvider } from './services/providers/midtrans-provider.js'
 import { StaticQRISProvider } from './services/providers/static-qris.js';
 import { MysqlTicketRepository } from './repositories/ticket.repository.js';
 import { TicketService } from './services/ticket.service.js';
+import { MysqlArticleRepository } from './repositories/article.repository.js';
+import { ArticleService } from './services/article.service.js';
 
 dotenv.config({ quiet: true });
 
@@ -86,8 +88,9 @@ async function startServer(): Promise<void> {
     midtransProvider,
   );
   const ticketService = new TicketService(ticketRepository);
+  const articleService = new ArticleService(new MysqlArticleRepository(db));
   let shuttingDown = false;
-  const app = createApp({ env, checkDatabase: checkDatabaseConnection, isDraining: () => shuttingDown, authService, masterService, orderService, dashboardService, paymentService, ticketService, mediaStorage });
+  const app = createApp({ env, checkDatabase: checkDatabaseConnection, isDraining: () => shuttingDown, authService, masterService, orderService, dashboardService, paymentService, ticketService, mediaStorage, articleService });
   const server = app.listen(env.port, () => {
     logger.info('server_listening', { port: env.port, database: env.databaseName });
   });
