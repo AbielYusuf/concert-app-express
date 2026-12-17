@@ -23,7 +23,7 @@ interface ArtistEventRow extends RowDataPacket {
   status: EventStatus;
 }
 
-interface EventRow extends RowDataPacket {
+export interface EventRow extends RowDataPacket {
   id: number | bigint;
   title: string;
   description: string;
@@ -130,7 +130,7 @@ async function hydrateArtists(db: MysqlExecutor, rows: ArtistRow[]): Promise<Art
   return rows.map((row) => mapArtistRow(row, byArtist.get(String(row.id)) ?? []));
 }
 
-async function hydrateEvents(db: MysqlExecutor, rows: EventRow[]): Promise<EventRecord[]> {
+export async function hydrateEvents(db: MysqlExecutor, rows: EventRow[]): Promise<EventRecord[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((row) => String(row.id));
   const placeholders = ids.map(() => '?').join(', ');

@@ -25,6 +25,8 @@ import { MysqlTicketRepository } from './repositories/ticket.repository.js';
 import { TicketService } from './services/ticket.service.js';
 import { MysqlArticleRepository } from './repositories/article.repository.js';
 import { ArticleService } from './services/article.service.js';
+import { MysqlFavoriteRepository } from './repositories/favorite.repository.js';
+import { FavoriteService } from './services/favorite.service.js';
 
 dotenv.config({ quiet: true });
 
@@ -91,8 +93,9 @@ async function startServer(): Promise<void> {
   );
   const ticketService = new TicketService(ticketRepository);
   const articleService = new ArticleService(new MysqlArticleRepository(db));
+  const favoriteService = new FavoriteService(new MysqlFavoriteRepository(db));
   let shuttingDown = false;
-  const app = createApp({ env, checkDatabase: checkDatabaseConnection, isDraining: () => shuttingDown, authService, masterService, orderService, dashboardService, paymentService, ticketService, mediaStorage, articleService });
+  const app = createApp({ env, checkDatabase: checkDatabaseConnection, isDraining: () => shuttingDown, authService, masterService, orderService, dashboardService, paymentService, ticketService, mediaStorage, articleService, favoriteService });
   const server = app.listen(env.port, () => {
     logger.info('server_listening', { port: env.port, database: env.databaseName });
     if (firebaseVerifier.configured) {

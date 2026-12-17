@@ -19,6 +19,8 @@ import { createMediaRouter } from './media.route.js';
 import type { MediaStorage } from '../services/media.storage.js';
 import { createArticleRouter } from './article.route.js';
 import type { ArticleService } from '../services/article.service.js';
+import { createFavoriteRouter } from './favorite.route.js';
+import type { FavoriteService } from '../services/favorite.service.js';
 
 export interface ApiRouterOptions {
   checkDatabase: DatabaseHealthCheck;
@@ -31,6 +33,7 @@ export interface ApiRouterOptions {
   ticketService?: TicketService;
   mediaStorage?: MediaStorage;
   articleService?: ArticleService;
+  favoriteService?: FavoriteService;
   paymentMaxUpload?: number;
 }
 
@@ -45,5 +48,6 @@ export function createApiRouter(options: ApiRouterOptions): Router {
   if (options.authService !== undefined && options.ticketService !== undefined) router.use(createTicketRouter(options.ticketService, options.authService));
   if (options.authService !== undefined && options.mediaStorage !== undefined) router.use(createMediaRouter(options.mediaStorage, options.authService, options.paymentMaxUpload ?? 5_242_880));
   if (options.authService !== undefined && options.articleService !== undefined) router.use(createArticleRouter(options.articleService, options.authService));
+  if (options.authService !== undefined && options.favoriteService !== undefined) router.use(createFavoriteRouter(options.favoriteService, options.authService));
   return router;
 }
