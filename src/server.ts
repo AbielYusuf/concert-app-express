@@ -48,10 +48,11 @@ async function startServer(): Promise<void> {
 
   const ttlSeconds = parseDurationSeconds(env.jwtExpiration);
   const db = getMysqlPool(env.databaseUrl);
+  const firebaseVerifier = new FirebaseAuthVerifier(env.firebaseProjectId);
   const authService = new AuthService(
     new MysqlUserRepository(db),
     createTokenService(env.jwtSecret, ttlSeconds),
-    new FirebaseAuthVerifier(env.firebaseProjectId),
+    firebaseVerifier,
     env.nodeEnv !== 'production',
   );
   const masterService = new MasterService(new MysqlArtistRepository(db), new MysqlEventRepository(db), new MysqlCategoryRepository(db));
@@ -94,6 +95,9 @@ async function startServer(): Promise<void> {
   const app = createApp({ env, checkDatabase: checkDatabaseConnection, isDraining: () => shuttingDown, authService, masterService, orderService, dashboardService, paymentService, ticketService, mediaStorage, articleService });
   const server = app.listen(env.port, () => {
     logger.info('server_listening', { port: env.port, database: env.databaseName });
+    if (firebaseVerifier.configured) {
+      void firebaseVerifier.warmUp();
+    }
   });
   server.requestTimeout = 30_000;
   server.headersTimeout = 10_000;
